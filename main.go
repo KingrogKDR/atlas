@@ -12,7 +12,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 )
 
@@ -84,6 +83,9 @@ func report(w io.Writer, dir, base string, g *graph, r blast) {
 		if n.generated {
 			s += " (generated)"
 		}
+		if n.test {
+			s += " (test)"
+		}
 		return s
 	}
 
@@ -91,11 +93,11 @@ func report(w io.Writer, dir, base string, g *graph, r blast) {
 	fmt.Fprintf(w, "Touched (%d)\n", len(r.touched))
 	for _, n := range r.touched {
 		fmt.Fprintf(w, "  %s  %s:%d\n", label(n), rel(n.file), n.start)
-		callers := make([]*node, 0, len(g.callers[n]))
-		for c := range g.callers[n] {
-			callers = append(callers, c)
+		production, tests := g.callersOf(n)
+		callers := production
+		if n.test {
+			callers = tests
 		}
-		sort.Slice(callers, func(i, j int) bool { return callers[i].name < callers[j].name })
 		if len(callers) == 0 {
 			fmt.Fprintln(w, "    no callers found")
 		}
@@ -109,11 +111,18 @@ func report(w io.Writer, dir, base string, g *graph, r blast) {
 			}
 			fmt.Fprintf(w, "    ← %s%s\n", label(c), via)
 		}
+		if !n.test && len(tests) > 0 {
+			fmt.Fprintf(w, "    ← %d tests\n", len(tests))
+		}
 	}
 
 	fmt.Fprintf(w, "\nBlast radius: %d callers up to %d entry points\n", len(r.reached), len(r.entries))
 	fmt.Fprintf(w, "  entry points: %s\n", strings.Join(names(r.entries), ", "))
 	fmt.Fprintf(w, "  called back from dependencies: %s\n", strings.Join(names(r.boundaries), ", "))
+	fmt.Fprintf(w, "\nTests reaching the change (%d)\n", len(r.tests))
+	for _, t := range r.tests {
+		fmt.Fprintf(w, "  %s\n", t.name)
+	}
 
 	fmt.Fprintf(w, "\nUnresolved in this module (%d): calls whose targets static analysis cannot know\n", len(g.unresolved))
 	for _, u := range g.unresolved {

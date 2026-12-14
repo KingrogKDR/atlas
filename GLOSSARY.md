@@ -32,6 +32,10 @@ _Avoid_: guess, approximate call
 A call site whose targets static analysis cannot know: reflection, or a func value no value was traced to.
 _Avoid_: unknown edge, missing call
 
+**Test code**:
+A function defined in a `_test.go` file: a test, a test helper or a fake. Production code calls it only while tests run.
+_Avoid_: test, test function (for helpers and fakes)
+
 **Generated function**:
 A function in a file marked `Code generated … DO NOT EDIT.`
 
@@ -45,11 +49,11 @@ A function whose source lines differ between the base and the working tree.
 _Avoid_: changed, modified, affected function
 
 **Blast radius**:
-The callers of the touched functions, followed upward until entry points or boundaries.
+The production callers of the touched functions, followed upward until entry points or boundaries. Test code reaching the change is reported beside it, never inside it.
 _Avoid_: impact, affected set
 
 **Entry point**:
-A function no other function in the module calls: `main`, a test, or a callback only a boundary invokes.
+A production function no other production function calls: `main`, or a callback only a boundary invokes, such as a handler.
 _Avoid_: root
 
 ### Ledger
@@ -66,7 +70,7 @@ _Avoid_: summary, comment
 A function with a note written against its current source.
 
 **Stale**:
-A function whose source, or whose callee's signature, changed since its note was written.
+A function whose source, or whose callee's signature, changed since its note was written. The same rule read from the callee: a signature change stales its direct callers.
 
 **Never seen**:
 A function without a note.

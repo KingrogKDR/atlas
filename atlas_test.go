@@ -64,8 +64,17 @@ func TestBlastRadius(t *testing.T) {
 	if got, want := names(r.entries), []string{"blast.main"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("entries = %v, want %v", got, want)
 	}
+	if got, want := names(r.tests), []string{"blast.TestLookup", "blast.lookupWithFake"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("tests = %v, want %v", got, want)
+	}
 	// The handler closure folds into main, so net/http calls back into main.
 	if got := names(r.boundaries); !reflect.DeepEqual(got, []string{"[net/http]"}) {
 		t.Errorf("boundaries = %v", got)
+	}
+
+	// Production code calls a fake only while tests run.
+	fake := g.blastRadius([]*node{byName["blast.(fakeStore).Get"]})
+	if len(fake.reached)+len(fake.entries)+len(fake.boundaries) > 0 {
+		t.Errorf("touched fake reaches production code: %+v", fake)
 	}
 }

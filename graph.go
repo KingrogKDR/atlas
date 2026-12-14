@@ -25,6 +25,7 @@ type node struct {
 	file       string
 	start, end int
 	generated  bool
+	test       bool // defined in a _test.go file
 	boundary   bool
 }
 
@@ -112,7 +113,7 @@ func buildGraph(dir string) (*graph, error) {
 	for _, n := range b.nodes {
 		b.g.nodes = append(b.g.nodes, n)
 	}
-	sort.Slice(b.g.nodes, func(i, j int) bool { return b.g.nodes[i].name < b.g.nodes[j].name })
+	sortByName(b.g.nodes)
 	b.g.stats = fmt.Sprintf("indexed in %s (load %s, ssa+vta %s), %d packages, %d functions in this module",
 		time.Since(began).Round(time.Millisecond), loaded.Round(time.Millisecond),
 		(time.Since(began) - loaded).Round(time.Millisecond), len(prog.AllPackages()), len(b.nodes))
@@ -178,6 +179,7 @@ func (b *builder) nodeOf(fn *ssa.Function) *node {
 			start, end := b.fset.Position(syntax.Pos()), b.fset.Position(syntax.End())
 			n.file, n.start, n.end = start.Filename, start.Line, end.Line
 			n.generated = b.generated[start.Filename]
+			n.test = strings.HasSuffix(start.Filename, "_test.go")
 		}
 		b.nodes[name] = n
 	}
@@ -294,14 +296,33 @@ func dedupe(sorted []string) []string {
 
 type blast struct {
 	touched    []*node
-	reached    []*node // callers up to entry points, touched excluded
-	entries    []*node // reached or touched nodes with no callers in the module
+	reached    []*node // production callers up to entry points, touched excluded
+	tests      []*node // test code reaching the touched functions, touched excluded
+	entries    []*node // production functions no production function calls
 	boundaries []*node
 }
 
-// blastRadius walks callers upward from the touched nodes until it reaches
-// functions nothing in the module calls. A boundary ends a path: beyond it
-// lies dependency code calling back into the module.
+// callersOf splits n's callers into production code (functions and
+// boundaries) and test code. Test code is called by production code only
+// while tests run, so its callers count only when they are test code too.
+func (g *graph) callersOf(n *node) (production, tests []*node) {
+	for caller := range g.callers[n] {
+		switch {
+		case caller.test:
+			tests = append(tests, caller)
+		case !n.test:
+			production = append(production, caller)
+		}
+	}
+	sortByName(production)
+	sortByName(tests)
+	return production, tests
+}
+
+// blastRadius walks callers upward from the touched functions until it
+// reaches entry points. A boundary ends a path: beyond it lies dependency
+// code calling back into the module. Paths through test helpers continue, so
+// tests reaching a change through them are found.
 func (g *graph) blastRadius(touched []*node) blast {
 	r := blast{touched: touched}
 	seen := map[*node]bool{}
@@ -312,28 +333,35 @@ func (g *graph) blastRadius(touched []*node) blast {
 	for len(queue) > 0 {
 		n := queue[0]
 		queue = queue[1:]
-		hasOwnCaller := false
-		for caller := range g.callers[n] {
-			if !caller.boundary {
-				hasOwnCaller = true
-			}
+		production, tests := g.callersOf(n)
+		calledInProduction := false
+		for _, caller := range append(production, tests...) {
+			calledInProduction = calledInProduction || (!caller.boundary && !caller.test)
 			if seen[caller] {
 				continue
 			}
 			seen[caller] = true
-			if caller.boundary {
+			switch {
+			case caller.boundary:
 				r.boundaries = append(r.boundaries, caller)
-				continue
+			case caller.test:
+				r.tests = append(r.tests, caller)
+				queue = append(queue, caller)
+			default:
+				r.reached = append(r.reached, caller)
+				queue = append(queue, caller)
 			}
-			r.reached = append(r.reached, caller)
-			queue = append(queue, caller)
 		}
-		if !hasOwnCaller {
+		if !n.test && !calledInProduction {
 			r.entries = append(r.entries, n)
 		}
 	}
-	for _, list := range [][]*node{r.reached, r.entries, r.boundaries} {
-		sort.Slice(list, func(i, j int) bool { return list[i].name < list[j].name })
+	for _, list := range [][]*node{r.reached, r.tests, r.entries, r.boundaries} {
+		sortByName(list)
 	}
 	return r
+}
+
+func sortByName(nodes []*node) {
+	sort.Slice(nodes, func(i, j int) bool { return nodes[i].name < nodes[j].name })
 }
