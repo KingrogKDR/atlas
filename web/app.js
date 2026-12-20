@@ -86,8 +86,23 @@ const cyStyle = [
   {
     selector: 'node.generated',
     style: {
-      'background-color': '#313244',
+      'background-color': '#181825',
+      'background-opacity': 0.55,
+      'border-color': '#585b70',
+      'border-style': 'dotted',
+      'border-width': 1.5,
       'color': '#6c7086',
+      'font-style': 'italic',
+      'opacity': 0.65,
+    },
+  },
+  {
+    selector: 'node.touched.generated',
+    style: {
+      'border-color': '#fab387',
+      'border-style': 'dotted',
+      'border-width': 2.2,
+      'opacity': 0.85,
     },
   },
   {
@@ -225,7 +240,10 @@ const cyStyle = [
   },
   {
     selector: 'node.generated.overview',
-    style: { 'background-color': '#6c7086' },
+    style: {
+      'background-color': '#585b70',
+      'opacity': 0.45,
+    },
   },
   {
     selector: 'node[type="fn"].overview.hovered, node[type="fn"].overview:selected',

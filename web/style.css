@@ -617,7 +617,7 @@ body {
 .swatch.entry { background: rgba(166, 227, 161, 0.14); border-color: var(--green); }
 .swatch.unreachable { background: rgba(243, 139, 168, 0.12); border: 1.5px dashed var(--red); }
 .swatch.boundary { background: rgba(203, 166, 247, 0.14); border-color: var(--mauve); border-radius: 999px; }
-.swatch.generated { background: var(--surface0); border-color: var(--overlay0); }
+.swatch.generated { background: rgba(24, 24, 37, 0.55); border: 1.5px dotted var(--surface2); opacity: 0.7; }
 
 .line { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--blue); }
 .line.upstream { border-top: 2.5px solid var(--peach); }
