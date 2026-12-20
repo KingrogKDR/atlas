@@ -1,5 +1,68 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"><title>atlas</title></head>
-<body><p>atlas</p></body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>atlas</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="title-group">
+      <h1>atlas</h1>
+      <span id="base-label" class="muted"></span>
+      <span id="summary-pill" class="pill"></span>
+    </div>
+    <div class="controls">
+      <label class="slider-control">
+        <span>Depth</span>
+        <input id="depth-slider" type="range" min="1" max="1" value="1">
+        <span id="depth-value">1</span>
+      </label>
+      <button id="fit-btn" type="button">Fit</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="canvas-wrap">
+      <div id="cy"></div>
+      <div id="empty-state" class="empty hidden">No production functions in the blast radius.</div>
+      <div class="legend">
+        <span><i class="swatch touched"></i>Touched</span>
+        <span><i class="swatch entry"></i>Entry point</span>
+        <span><i class="swatch unreachable"></i>Unreachable</span>
+        <span><i class="swatch boundary"></i>Boundary</span>
+        <span><i class="swatch generated"></i>Generated</span>
+        <span><i class="line static"></i>Static</span>
+        <span><i class="line dynamic"></i>Dynamic</span>
+        <span><i class="line candidate"></i>Candidate</span>
+      </div>
+    </section>
+
+    <aside class="sidebar">
+      <section class="panel">
+        <h2>Test code reaching the change (<span id="test-count">0</span>)</h2>
+        <ul id="test-list" class="item-list"></ul>
+      </section>
+      <section class="panel">
+        <h2>Unresolved in blast radius (<span id="unresolved-count">0</span>)</h2>
+        <ul id="unresolved-list" class="item-list mono"></ul>
+      </section>
+      <section id="other-unresolved-panel" class="panel hidden">
+        <details>
+          <summary>Unresolved elsewhere (<span id="other-unresolved-count">0</span>)</summary>
+          <ul id="other-unresolved-list" class="item-list mono"></ul>
+        </details>
+      </section>
+      <footer id="stats-footer" class="stats"></footer>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="vendor/cytoscape.min.js"></script>
+  <script src="vendor/elk.bundled.js"></script>
+  <script src="vendor/cytoscape-elk.js"></script>
+  <script src="app.js"></script>
+</body>
 </html>
