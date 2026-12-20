@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"fmt"
 	"math"
 	"os/exec"
@@ -43,9 +42,7 @@ func changedLines(root, base string) (map[string][]lineRange, error) {
 func parseDiff(root, diff string) (map[string][]lineRange, error) {
 	changed := map[string][]lineRange{}
 	var file string
-	scanner := bufio.NewScanner(strings.NewReader(diff))
-	for scanner.Scan() {
-		line := scanner.Text()
+	for _, line := range strings.Split(diff, "\n") {
 		switch {
 		case strings.HasPrefix(line, "+++ "):
 			file = ""
@@ -66,7 +63,7 @@ func parseDiff(root, diff string) (map[string][]lineRange, error) {
 			changed[file] = append(changed[file], r)
 		}
 	}
-	return changed, scanner.Err()
+	return changed, nil
 }
 
 func parseHunkSide(side string) (start, count int, err error) {

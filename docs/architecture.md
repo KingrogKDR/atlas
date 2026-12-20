@@ -68,7 +68,7 @@ flowchart TD
     cha["CHA: an interface call may reach<br/>every type that implements it"]
     vta["VTA: follows concrete values through variables,<br/>fields and interfaces to the types actually used"]
     merge["mergeEdges<br/>VTA edges: static or dynamic<br/>CHA edges only where VTA traced nothing: candidate"]
-    fold["nodeOf: fold each SSA function into its node<br/>closure / generic copy / test copy → named function (ADR 0001)<br/>compiler wrapper → see through to the real caller<br/>dependency → one boundary per module or std package"]
+    fold["functionOf: fold each SSA function into its function or boundary<br/>closure / generic copy / test copy → named function (ADR 0001)<br/>compiler wrapper → see through to the real caller<br/>dependency → one boundary per module or std package"]
     unresolved["findUnresolved<br/>reflection, func values traced nowhere"]
     g[("graph<br/>callers[callee][caller] = call kind")]
 

@@ -17,10 +17,10 @@ import (
 	"golang.org/x/tools/go/ssa/ssautil"
 )
 
-// A node is a named function of the analysed module, with its closures,
+// A function is a named function of the analysed module, with its closures,
 // generic instantiations and test-build copies folded in, or a boundary
 // standing for a whole dependency module.
-type node struct {
+type function struct {
 	name       string
 	file       string
 	start, end int
@@ -30,9 +30,9 @@ type node struct {
 }
 
 type graph struct {
-	nodes []*node
+	functions []*function
 	// callers[callee][caller] is the most certain kind of call between them.
-	callers    map[*node]map[*node]callKind
+	callers    map[*function]map[*function]callKind
 	unresolved []string
 	stats      string
 }
@@ -78,12 +78,12 @@ func buildGraph(dir string) (*graph, error) {
 		own:        map[string]bool{},
 		modules:    map[string]string{},
 		generated:  map[string]bool{},
-		nodes:      map[string]*node{},
-		boundaries: map[string]*node{},
+		functions:  map[string]*function{},
+		boundaries: map[string]*function{},
 		in:         map[*ssa.Function][]inEdge{},
 		traced:     map[ssa.CallInstruction]bool{},
 		candidates: map[ssa.CallInstruction]int{},
-		g:          &graph{callers: map[*node]map[*node]callKind{}},
+		g:          &graph{callers: map[*function]map[*function]callKind{}},
 	}
 	for _, p := range roots {
 		if !strings.HasSuffix(p.PkgPath, testMainSuffix) {
@@ -105,18 +105,18 @@ func buildGraph(dir string) (*graph, error) {
 
 	b.mergeEdges(traced, byType)
 	for fn := range b.in {
-		if callee := b.nodeOf(fn); callee != nil && !callee.boundary {
+		if callee := b.functionOf(fn); callee != nil && !callee.boundary {
 			b.addCallers(callee, fn, static, map[*ssa.Function]bool{})
 		}
 	}
 	b.findUnresolved(funcs)
-	for _, n := range b.nodes {
-		b.g.nodes = append(b.g.nodes, n)
+	for _, fn := range b.functions {
+		b.g.functions = append(b.g.functions, fn)
 	}
-	sortByName(b.g.nodes)
+	sortByName(b.g.functions)
 	b.g.stats = fmt.Sprintf("indexed in %s (load %s, ssa+vta %s), %d packages, %d functions in this module",
 		time.Since(began).Round(time.Millisecond), loaded.Round(time.Millisecond),
-		(time.Since(began) - loaded).Round(time.Millisecond), len(prog.AllPackages()), len(b.nodes))
+		(time.Since(began) - loaded).Round(time.Millisecond), len(prog.AllPackages()), len(b.functions))
 	return b.g, nil
 }
 
@@ -129,8 +129,8 @@ type builder struct {
 	in         map[*ssa.Function][]inEdge
 	traced     map[ssa.CallInstruction]bool // sites VTA found a target for
 	candidates map[ssa.CallInstruction]int  // untraced sites → CHA targets
-	nodes      map[string]*node
-	boundaries map[string]*node
+	functions  map[string]*function
+	boundaries map[string]*function
 	g          *graph
 }
 
@@ -146,9 +146,10 @@ func named(fn *ssa.Function) *ssa.Function {
 	return fn
 }
 
-// nodeOf returns the node fn belongs to, or nil for wrappers and thunks the
-// compiler synthesizes: callers reach through those to the real caller.
-func (b *builder) nodeOf(fn *ssa.Function) *node {
+// functionOf returns the function or boundary fn belongs to, or nil for
+// wrappers and thunks the compiler synthesizes: callers reach through those
+// to the real caller.
+func (b *builder) functionOf(fn *ssa.Function) *function {
 	fn = named(fn)
 	if fn.Pkg == nil || (fn.Synthetic != "" && fn.Name() != "init") {
 		return nil
@@ -159,12 +160,12 @@ func (b *builder) nodeOf(fn *ssa.Function) *node {
 		if strings.HasSuffix(path, testMainSuffix) {
 			module = "go test"
 		}
-		n := b.boundaries[module]
-		if n == nil {
-			n = &node{name: "[" + module + "]", boundary: true}
-			b.boundaries[module] = n
+		f := b.boundaries[module]
+		if f == nil {
+			f = &function{name: "[" + module + "]", boundary: true}
+			b.boundaries[module] = f
 		}
-		return n
+		return f
 	}
 	// Test builds copy a package's functions; the name identifies them all.
 	pkg := strings.TrimPrefix(strings.TrimPrefix(path, b.module), "/")
@@ -172,18 +173,18 @@ func (b *builder) nodeOf(fn *ssa.Function) *node {
 		pkg = pathpkg.Base(path)
 	}
 	name := pkg + "." + fn.RelString(fn.Pkg.Pkg)
-	n := b.nodes[name]
-	if n == nil {
-		n = &node{name: name}
+	f := b.functions[name]
+	if f == nil {
+		f = &function{name: name}
 		if syntax := fn.Syntax(); syntax != nil {
 			start, end := b.fset.Position(syntax.Pos()), b.fset.Position(syntax.End())
-			n.file, n.start, n.end = start.Filename, start.Line, end.Line
-			n.generated = b.generated[start.Filename]
-			n.test = strings.HasSuffix(start.Filename, "_test.go")
+			f.file, f.start, f.end = start.Filename, start.Line, end.Line
+			f.generated = b.generated[start.Filename]
+			f.test = strings.HasSuffix(start.Filename, "_test.go")
 		}
-		b.nodes[name] = n
+		b.functions[name] = f
 	}
-	return n
+	return f
 }
 
 type inEdge struct {
@@ -216,16 +217,16 @@ func (b *builder) mergeEdges(traced, byType *callgraph.Graph) {
 	})
 }
 
-// addCallers records the nodes calling fn, reaching through synthetic
-// wrappers. A call is only as certain as the least certain hop on its path.
-func (b *builder) addCallers(callee *node, fn *ssa.Function, kind callKind, seen map[*ssa.Function]bool) {
+// addCallers records the callers of fn, reaching through synthetic wrappers.
+// A call is only as certain as the least certain hop on its path.
+func (b *builder) addCallers(callee *function, fn *ssa.Function, kind callKind, seen map[*ssa.Function]bool) {
 	if seen[fn] {
 		return
 	}
 	seen[fn] = true
 	for _, e := range b.in[fn] {
 		pathKind := max(kind, e.kind)
-		caller := b.nodeOf(e.caller)
+		caller := b.functionOf(e.caller)
 		if caller == nil {
 			b.addCallers(callee, e.caller, pathKind, seen)
 			continue
@@ -235,7 +236,7 @@ func (b *builder) addCallers(callee *node, fn *ssa.Function, kind callKind, seen
 		}
 		callers := b.g.callers[callee]
 		if callers == nil {
-			callers = map[*node]callKind{}
+			callers = map[*function]callKind{}
 			b.g.callers[callee] = callers
 		}
 		if known, ok := callers[caller]; ok {
@@ -264,8 +265,9 @@ func (b *builder) findUnresolved(funcs map[*ssa.Function]bool) {
 				}
 				at := b.fset.Position(call.Pos())
 				callee := call.Common().StaticCallee()
+				_, builtin := call.Common().Value.(*ssa.Builtin)
 				switch {
-				case callee == nil && !b.traced[call] && !isBuiltin(call):
+				case callee == nil && !b.traced[call] && !builtin:
 					b.g.unresolved = append(b.g.unresolved, fmt.Sprintf("%s:%d dynamic call, no value traced: %d candidates by type", at.Filename, at.Line, b.candidates[call]))
 				case callee != nil && callee.Pkg != nil && callee.Pkg.Pkg.Path() == "reflect" &&
 					callee.Signature.Recv() != nil && reflectCalls[callee.Name()]:
@@ -276,11 +278,6 @@ func (b *builder) findUnresolved(funcs map[*ssa.Function]bool) {
 	}
 	sort.Strings(b.g.unresolved)
 	b.g.unresolved = dedupe(b.g.unresolved)
-}
-
-func isBuiltin(call ssa.CallInstruction) bool {
-	_, ok := call.Common().Value.(*ssa.Builtin)
-	return ok
 }
 
 // dedupe drops adjacent duplicates: test builds repeat every call site.
@@ -295,47 +292,47 @@ func dedupe(sorted []string) []string {
 }
 
 type blast struct {
-	touched    []*node
-	reached    []*node // production callers up to entry points, touched excluded
-	tests      []*node // test code reaching the touched functions, touched excluded
-	entries    []*node // production functions no production function calls
-	boundaries []*node
+	touched    []*function
+	reached    []*function // production callers up to entry points, touched excluded
+	testCode   []*function // test code reaching the touched functions, touched excluded
+	entries    []*function // production functions no production function calls
+	boundaries []*function
 }
 
-// callersOf splits n's callers into production code (functions and
+// callersOf splits fn's callers into production code (functions and
 // boundaries) and test code. Test code is called by production code only
 // while tests run, so its callers count only when they are test code too.
-func (g *graph) callersOf(n *node) (production, tests []*node) {
-	for caller := range g.callers[n] {
+func (g *graph) callersOf(fn *function) (production, testCode []*function) {
+	for caller := range g.callers[fn] {
 		switch {
 		case caller.test:
-			tests = append(tests, caller)
-		case !n.test:
+			testCode = append(testCode, caller)
+		case !fn.test:
 			production = append(production, caller)
 		}
 	}
 	sortByName(production)
-	sortByName(tests)
-	return production, tests
+	sortByName(testCode)
+	return production, testCode
 }
 
 // blastRadius walks callers upward from the touched functions until it
 // reaches entry points. A boundary ends a path: beyond it lies dependency
 // code calling back into the module. Paths through test helpers continue, so
 // tests reaching a change through them are found.
-func (g *graph) blastRadius(touched []*node) blast {
+func (g *graph) blastRadius(touched []*function) blast {
 	r := blast{touched: touched}
-	seen := map[*node]bool{}
-	for _, n := range touched {
-		seen[n] = true
+	seen := map[*function]bool{}
+	for _, fn := range touched {
+		seen[fn] = true
 	}
-	queue := append([]*node(nil), touched...)
+	queue := append([]*function(nil), touched...)
 	for len(queue) > 0 {
-		n := queue[0]
+		fn := queue[0]
 		queue = queue[1:]
-		production, tests := g.callersOf(n)
+		production, testCode := g.callersOf(fn)
 		calledInProduction := false
-		for _, caller := range append(production, tests...) {
+		for _, caller := range append(production, testCode...) {
 			calledInProduction = calledInProduction || (!caller.boundary && !caller.test)
 			if seen[caller] {
 				continue
@@ -345,23 +342,23 @@ func (g *graph) blastRadius(touched []*node) blast {
 			case caller.boundary:
 				r.boundaries = append(r.boundaries, caller)
 			case caller.test:
-				r.tests = append(r.tests, caller)
+				r.testCode = append(r.testCode, caller)
 				queue = append(queue, caller)
 			default:
 				r.reached = append(r.reached, caller)
 				queue = append(queue, caller)
 			}
 		}
-		if !n.test && !calledInProduction {
-			r.entries = append(r.entries, n)
+		if !fn.test && !calledInProduction {
+			r.entries = append(r.entries, fn)
 		}
 	}
-	for _, list := range [][]*node{r.reached, r.tests, r.entries, r.boundaries} {
+	for _, list := range [][]*function{r.reached, r.testCode, r.entries, r.boundaries} {
 		sortByName(list)
 	}
 	return r
 }
 
-func sortByName(nodes []*node) {
-	sort.Slice(nodes, func(i, j int) bool { return nodes[i].name < nodes[j].name })
+func sortByName(fns []*function) {
+	sort.Slice(fns, func(i, j int) bool { return fns[i].name < fns[j].name })
 }

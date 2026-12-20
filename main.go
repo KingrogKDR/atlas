@@ -52,10 +52,10 @@ func diff(args []string) error {
 		return err
 	}
 
-	var touched []*node
-	for _, n := range g.nodes {
-		if n.file != "" && overlaps(changed[n.file], n.start, n.end) {
-			touched = append(touched, n)
+	var touched []*function
+	for _, fn := range g.functions {
+		if fn.file != "" && overlaps(changed[fn.file], fn.start, fn.end) {
+			touched = append(touched, fn)
 		}
 	}
 	report(os.Stdout, dir, base, g, g.blastRadius(touched))
@@ -78,12 +78,12 @@ func report(w io.Writer, dir, base string, g *graph, r blast) {
 		}
 		return file
 	}
-	label := func(n *node) string {
-		s := n.name
-		if n.generated {
+	label := func(fn *function) string {
+		s := fn.name
+		if fn.generated {
 			s += " (generated)"
 		}
-		if n.test {
+		if fn.test {
 			s += " (test)"
 		}
 		return s
@@ -91,19 +91,19 @@ func report(w io.Writer, dir, base string, g *graph, r blast) {
 
 	fmt.Fprintf(w, "atlas diff %s\n%s\n\n", base, g.stats)
 	fmt.Fprintf(w, "Touched (%d)\n", len(r.touched))
-	for _, n := range r.touched {
-		fmt.Fprintf(w, "  %s  %s:%d\n", label(n), rel(n.file), n.start)
-		production, tests := g.callersOf(n)
+	for _, fn := range r.touched {
+		fmt.Fprintf(w, "  %s  %s:%d\n", label(fn), rel(fn.file), fn.start)
+		production, testCode := g.callersOf(fn)
 		callers := production
-		if n.test {
-			callers = tests
+		if fn.test {
+			callers = testCode
 		}
 		if len(callers) == 0 {
 			fmt.Fprintln(w, "    no callers found")
 		}
 		for _, c := range callers {
 			via := ""
-			switch g.callers[n][c] {
+			switch g.callers[fn][c] {
 			case dynamic:
 				via = "  (via interface or func value)"
 			case candidate:
@@ -111,16 +111,16 @@ func report(w io.Writer, dir, base string, g *graph, r blast) {
 			}
 			fmt.Fprintf(w, "    ← %s%s\n", label(c), via)
 		}
-		if !n.test && len(tests) > 0 {
-			fmt.Fprintf(w, "    ← %d tests\n", len(tests))
+		if !fn.test && len(testCode) > 0 {
+			fmt.Fprintf(w, "    ← %d test code\n", len(testCode))
 		}
 	}
 
 	fmt.Fprintf(w, "\nBlast radius: %d callers up to %d entry points\n", len(r.reached), len(r.entries))
 	fmt.Fprintf(w, "  entry points: %s\n", strings.Join(names(r.entries), ", "))
 	fmt.Fprintf(w, "  called back from dependencies: %s\n", strings.Join(names(r.boundaries), ", "))
-	fmt.Fprintf(w, "\nTests reaching the change (%d)\n", len(r.tests))
-	for _, t := range r.tests {
+	fmt.Fprintf(w, "\nTest code reaching the change (%d)\n", len(r.testCode))
+	for _, t := range r.testCode {
 		fmt.Fprintf(w, "  %s\n", t.name)
 	}
 
@@ -130,10 +130,10 @@ func report(w io.Writer, dir, base string, g *graph, r blast) {
 	}
 }
 
-func names(nodes []*node) []string {
-	s := make([]string, len(nodes))
-	for i, n := range nodes {
-		s[i] = n.name
+func names(fns []*function) []string {
+	s := make([]string, len(fns))
+	for i, fn := range fns {
+		s[i] = fn.name
 	}
 	return s
 }
