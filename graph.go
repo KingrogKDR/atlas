@@ -22,13 +22,13 @@ import (
 // generic instantiations and test-build copies folded in, or a boundary
 // standing for a whole dependency module.
 type function struct {
-	name       string
-	file       string
-	start, end int
-	generated  bool
-	test       bool // defined in a _test.go file
-	boundary   bool
-	root       bool // main, init, or exported entry of a non-main package
+	name           string
+	file           string
+	start, end     int
+	generated      bool
+	test           bool // defined in a _test.go file
+	boundary       bool
+	entryCandidate bool // main, init, or exported API outside main and internal
 }
 
 type unresolvedCall struct {
@@ -179,7 +179,7 @@ func (b *builder) functionOf(fn *ssa.Function) *function {
 	name := pkg + "." + fn.RelString(fn.Pkg.Pkg)
 	f := b.functions[name]
 	if f == nil {
-		f = &function{name: name, root: isRoot(fn)}
+		f = &function{name: name, entryCandidate: isEntryCandidate(fn)}
 		if syntax := fn.Syntax(); syntax != nil {
 			start, end := b.fset.Position(syntax.Pos()), b.fset.Position(syntax.End())
 			f.file, f.start, f.end = start.Filename, start.Line, end.Line
@@ -191,12 +191,15 @@ func (b *builder) functionOf(fn *ssa.Function) *function {
 	return f
 }
 
-func isRoot(fn *ssa.Function) bool {
+func isEntryCandidate(fn *ssa.Function) bool {
 	if fn.Name() == "init" {
 		return true
 	}
 	if fn.Pkg.Pkg.Name() == "main" {
 		return fn.Name() == "main"
+	}
+	if strings.Contains("/"+fn.Pkg.Pkg.Path()+"/", "/internal/") {
+		return false
 	}
 	if fn.Object() == nil || !fn.Object().Exported() {
 		return false
@@ -334,11 +337,11 @@ type blast struct {
 	touched         []*function
 	reached         []*function // production callers up to entry points, touched excluded
 	testCode        []*function // test code reaching the touched functions, touched excluded
-	entries         []*function // main, init, exported, or boundary-called functions with no production callers
-	unreachable     []*function // unexported production functions with no callers and not a root
+	entries         []*function // entry-candidate or boundary-called functions with no production callers
+	unreachable     []*function // non-entry production functions with no callers
 	boundaries      []*function
-	unresolved      []string // unresolved calls inside the blast radius
-	otherUnresolved int      // unresolved calls elsewhere in the module
+	unresolved      []string // unresolved calls in production blast-radius functions
+	otherUnresolved []string // unresolved calls elsewhere in the module
 }
 
 // callersOf splits fn's callers into production code (functions and
@@ -394,7 +397,7 @@ func (g *graph) blastRadius(touched []*function) blast {
 			}
 		}
 		if !fn.test && !calledInProduction {
-			if fn.root || calledByBoundary {
+			if fn.entryCandidate || calledByBoundary {
 				r.entries = append(r.entries, fn)
 			} else {
 				r.unreachable = append(r.unreachable, fn)
@@ -402,10 +405,10 @@ func (g *graph) blastRadius(touched []*function) blast {
 		}
 	}
 	for _, u := range g.unresolved {
-		if seen[u.fn] {
+		if u.fn != nil && !u.fn.test && seen[u.fn] {
 			r.unresolved = append(r.unresolved, u.desc)
 		} else {
-			r.otherUnresolved++
+			r.otherUnresolved = append(r.otherUnresolved, u.desc)
 		}
 	}
 	for _, list := range [][]*function{r.reached, r.testCode, r.entries, r.unreachable, r.boundaries} {

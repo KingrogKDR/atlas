@@ -53,7 +53,7 @@ sequenceDiagram
     B-->>M: functions, callers, unresolved calls
     M->>M: touched = functions overlapping changed lines
     M->>B: blastRadius(touched)
-    B-->>M: callers, entry points, boundaries, tests
+    B-->>M: callers, entry points, unreachable, boundaries, test code
     M-->>U: text report
 ```
 
@@ -101,11 +101,11 @@ flowchart TD
     pop --> callers["callersOf(n)<br/>n is test code → only its test-code callers"]
     callers --> kind{caller is…}
     kind -- boundary --> b["record boundary<br/>stop: dependency calling back in"]
-    kind -- test code --> t["record under tests<br/>keep walking: helpers lead to tests"]
+    kind -- test code --> t["record under test code<br/>keep walking: helpers lead to tests"]
     kind -- production --> p["record as caller<br/>keep walking"]
     t --> pop
     p --> pop
-    pop -- no production callers --> e["n is an entry point<br/>main, handler, consumer"]
+    pop -- no production callers --> e["entry point (main, init, exported API, boundary callback)<br/>or unreachable from entry points"]
 ```
 
 On the fixture in `testdata/blast` (touched: `(memStore).Get`):

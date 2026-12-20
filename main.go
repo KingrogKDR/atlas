@@ -115,7 +115,7 @@ func report(w io.Writer, dir, base string, g *graph, r blast) {
 			fmt.Fprintf(w, "    ← %s%s\n", label(c), via)
 		}
 		if !fn.test && len(testCode) > 0 {
-			fmt.Fprintf(w, "    ← %d test code\n", len(testCode))
+			fmt.Fprintf(w, "    ← %d in test code\n", len(testCode))
 		}
 	}
 
@@ -134,8 +134,11 @@ func report(w io.Writer, dir, base string, g *graph, r blast) {
 	for _, u := range r.unresolved {
 		fmt.Fprintf(w, "  %s\n", strings.TrimPrefix(u, dir+string(filepath.Separator)))
 	}
-	if r.otherUnresolved > 0 {
-		fmt.Fprintf(w, "  (+ %d elsewhere in this module)\n", r.otherUnresolved)
+	if len(r.otherUnresolved) > 0 {
+		fmt.Fprintf(w, "\nUnresolved elsewhere in this module (%d)\n", len(r.otherUnresolved))
+		for _, u := range r.otherUnresolved {
+			fmt.Fprintf(w, "  %s\n", strings.TrimPrefix(u, dir+string(filepath.Separator)))
+		}
 	}
 }
 
