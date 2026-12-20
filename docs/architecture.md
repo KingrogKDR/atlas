@@ -23,7 +23,7 @@ flowchart LR
     subgraph outputs[Outputs]
         text[atlas diff<br/>text report]
         web[atlas serve<br/>browser graph]
-        nvim[nvim<br/>open file:line]
+        editor[editor<br/>open file:line]
     end
 
     git --> diff
@@ -34,7 +34,7 @@ flowchart LR
     radius --> web
     ledger -.-> web
     web -.-> ledger
-    web --> nvim
+    web --> editor
 ```
 
 ## `atlas diff`, step by step
@@ -140,7 +140,7 @@ atlas/
 ├── main.go        CLI (`diff`, `serve`), matching changed lines to functions, text report
 ├── git.go         base → working-tree diff as changed line ranges
 ├── graph.go       call graph (load, SSA, VTA/CHA, folding), unresolved calls, blast radius
-├── serve.go       HTTP server (`/api/graph`, `/api/open`, embedded `web/`), nvim socket open
+├── serve.go       HTTP server (`/api/graph`, `/api/source`, `/api/open`, embedded `web/`), editor open
 ├── web/           Cytoscape.js + ELK browser UI and vendored JS libraries
 ├── atlas_test.go  diff parsing, blast radius, HTTP API tests on the fixture
 ├── testdata/blast fixture module: every kind of call in ~40 lines

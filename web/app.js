@@ -521,6 +521,7 @@ async function loadScope(scope) {
 function bindFloatingTooltips() {
   const tip = document.getElementById('tooltip');
   const pad = 10;
+  const hide = () => tip.classList.add('hidden');
 
   document.addEventListener('pointerover', (e) => {
     const target = e.target.closest('[data-tip]');
@@ -532,7 +533,7 @@ function bindFloatingTooltips() {
     let left = r.left + r.width / 2 - tr.width / 2;
     left = Math.max(pad, Math.min(window.innerWidth - tr.width - pad, left));
     let top = r.top - tr.height - 8;
-    if (top < pad) top = r.bottom + 8;
+    if (top < pad) top = Math.min(window.innerHeight - tr.height - pad, r.bottom + 8);
     tip.style.left = `${left}px`;
     tip.style.top = `${top}px`;
   });
@@ -541,8 +542,12 @@ function bindFloatingTooltips() {
     const target = e.target.closest('[data-tip]');
     if (!target) return;
     if (e.relatedTarget && target.contains(e.relatedTarget)) return;
-    tip.classList.add('hidden');
+    hide();
   });
+
+  document.addEventListener('pointerdown', hide);
+  document.addEventListener('scroll', hide, true);
+  window.addEventListener('resize', hide);
 }
 
 function setupControls() {
