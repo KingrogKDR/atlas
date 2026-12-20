@@ -107,6 +107,11 @@ func serve(args []string) error {
 		return fmt.Errorf("listen %s: %w", *addr, err)
 	}
 	fmt.Printf("atlas serve listening on http://%s\n", ln.Addr())
+	if *nvimSocket != "" {
+		fmt.Printf("nvim socket: %s\n", *nvimSocket)
+	} else {
+		fmt.Println("nvim socket: not set (pass --nvim or run inside nvim; clicks will copy file:line)")
+	}
 	return http.Serve(ln, newServeHandler(dir, base, g, r, opener))
 }
 
@@ -429,9 +434,13 @@ func buildGraphResponse(dir, base string, g *graph, r blast, includeAll bool) gr
 
 func openInNvim(socket string) func(file string, line int) error {
 	return func(file string, line int) error {
-		cmd := exec.Command("nvim", "--server", socket, "--remote", fmt.Sprintf("+%d", line), file)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("nvim --server %s: %w: %s", socket, err, strings.TrimSpace(string(out)))
+		openCmd := exec.Command("nvim", "--server", socket, "--remote", file)
+		if out, err := openCmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("nvim --server %s --remote: %w: %s", socket, err, strings.TrimSpace(string(out)))
+		}
+		jumpCmd := exec.Command("nvim", "--server", socket, "--remote-send", fmt.Sprintf("<C-\\><C-n>:%d<CR>zz", line))
+		if out, err := jumpCmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("nvim --server %s --remote-send: %w: %s", socket, err, strings.TrimSpace(string(out)))
 		}
 		return nil
 	}
