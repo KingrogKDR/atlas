@@ -4,7 +4,7 @@ How atlas works inside. Terms in **bold** are defined in [GLOSSARY.md](../GLOSSA
 
 ## The whole system
 
-Solid: built. Dashed: planned ([#2](https://github.com/KingrogKDR/atlas/issues/2) graph view, [#3](https://github.com/KingrogKDR/atlas/issues/3) ledger).
+Solid: built. Dashed: planned ([#3](https://github.com/KingrogKDR/atlas/issues/3) ledger).
 
 ```mermaid
 flowchart LR
@@ -31,10 +31,10 @@ flowchart LR
     diff -- touched lines --> radius
     graph -- functions + callers --> radius
     radius --> text
-    radius -.-> web
+    radius --> web
     ledger -.-> web
     web -.-> ledger
-    web -.-> nvim
+    web --> nvim
 ```
 
 ## `atlas diff`, step by step
@@ -137,10 +137,12 @@ Arrows point from callee to caller, the direction of the walk.
 
 ```
 atlas/
-├── main.go        CLI, matching changed lines to functions, text report
+├── main.go        CLI (`diff`, `serve`), matching changed lines to functions, text report
 ├── git.go         base → working-tree diff as changed line ranges
 ├── graph.go       call graph (load, SSA, VTA/CHA, folding), unresolved calls, blast radius
-├── atlas_test.go  diff parsing, blast radius on the fixture
+├── serve.go       HTTP server (`/api/graph`, `/api/open`, embedded `web/`), nvim socket open
+├── web/           Cytoscape.js + ELK browser UI and vendored JS libraries
+├── atlas_test.go  diff parsing, blast radius, HTTP API tests on the fixture
 ├── testdata/blast fixture module: every kind of call in ~40 lines
 ├── GLOSSARY.md    domain terms
 └── docs/
