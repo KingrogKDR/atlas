@@ -74,10 +74,29 @@ func TestBlastRadius(t *testing.T) {
 	if got := names(r.boundaries); !reflect.DeepEqual(got, []string{"[net/http]"}) {
 		t.Errorf("boundaries = %v", got)
 	}
+	if len(r.unreachable) > 0 {
+		t.Errorf("unexpected unreachable = %v", names(r.unreachable))
+	}
+	if len(r.unresolved) != 1 || r.otherUnresolved != 0 {
+		t.Errorf("unresolved = %v, other = %d; want 1 in blast radius, 0 elsewhere", r.unresolved, r.otherUnresolved)
+	}
 
 	// Production code calls a fake only while tests run.
 	fake := g.blastRadius([]*function{byName["blast.(fakeStore).Get"]})
 	if len(fake.reached)+len(fake.entries)+len(fake.boundaries) > 0 {
 		t.Errorf("touched fake reaches production code: %+v", fake)
+	}
+
+	// An uncalled unexported function is unreachable, not an entry point, and
+	// does not pull unrelated unresolved calls into its blast radius.
+	dead := g.blastRadius([]*function{byName["blast.unused"]})
+	if len(dead.entries) > 0 {
+		t.Errorf("unused entries = %v, want none", names(dead.entries))
+	}
+	if got, want := names(dead.unreachable), []string{"blast.unused"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("unused unreachable = %v, want %v", got, want)
+	}
+	if len(dead.unresolved) != 0 || dead.otherUnresolved != 1 {
+		t.Errorf("unused unresolved = %v, other = %d; want 0 in blast radius, 1 elsewhere", dead.unresolved, dead.otherUnresolved)
 	}
 }

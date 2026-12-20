@@ -39,6 +39,9 @@ func diff(args []string) error {
 	}
 	base := ""
 	if len(args) == 1 {
+		if strings.Contains(args[0], "..") {
+			return fmt.Errorf("atlas diff compares [base] against the working tree; %q looks like a range", args[0])
+		}
 		base = args[0]
 	} else if base, err = git(root, "merge-base", "main", "HEAD"); err != nil {
 		return err
@@ -98,7 +101,7 @@ func report(w io.Writer, dir, base string, g *graph, r blast) {
 		if fn.test {
 			callers = testCode
 		}
-		if len(callers) == 0 {
+		if len(callers) == 0 && !fn.test {
 			fmt.Fprintln(w, "    no callers found")
 		}
 		for _, c := range callers {
@@ -116,17 +119,23 @@ func report(w io.Writer, dir, base string, g *graph, r blast) {
 		}
 	}
 
-	fmt.Fprintf(w, "\nBlast radius: %d callers up to %d entry points\n", len(r.reached), len(r.entries))
+	fmt.Fprintf(w, "\nBlast radius: %d transitive callers up to %d entry points\n", len(r.reached), len(r.entries))
 	fmt.Fprintf(w, "  entry points: %s\n", strings.Join(names(r.entries), ", "))
+	if len(r.unreachable) > 0 {
+		fmt.Fprintf(w, "  unreachable from entry points: %s\n", strings.Join(names(r.unreachable), ", "))
+	}
 	fmt.Fprintf(w, "  called back from dependencies: %s\n", strings.Join(names(r.boundaries), ", "))
 	fmt.Fprintf(w, "\nTest code reaching the change (%d)\n", len(r.testCode))
 	for _, t := range r.testCode {
 		fmt.Fprintf(w, "  %s\n", t.name)
 	}
 
-	fmt.Fprintf(w, "\nUnresolved in this module (%d): calls whose targets static analysis cannot know\n", len(g.unresolved))
-	for _, u := range g.unresolved {
+	fmt.Fprintf(w, "\nUnresolved in blast radius (%d): calls whose targets static analysis cannot know\n", len(r.unresolved))
+	for _, u := range r.unresolved {
 		fmt.Fprintf(w, "  %s\n", strings.TrimPrefix(u, dir+string(filepath.Separator)))
+	}
+	if r.otherUnresolved > 0 {
+		fmt.Fprintf(w, "  (+ %d elsewhere in this module)\n", r.otherUnresolved)
 	}
 }
 

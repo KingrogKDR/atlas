@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"go/types"
 	pathpkg "path"
 	"sort"
 	"strings"
@@ -27,13 +28,19 @@ type function struct {
 	generated  bool
 	test       bool // defined in a _test.go file
 	boundary   bool
+	root       bool // main, init, or exported entry of a non-main package
+}
+
+type unresolvedCall struct {
+	fn   *function
+	desc string
 }
 
 type graph struct {
 	functions []*function
 	// callers[callee][caller] is the most certain kind of call between them.
 	callers    map[*function]map[*function]callKind
-	unresolved []string
+	unresolved []unresolvedCall
 	stats      string
 }
 
@@ -157,9 +164,6 @@ func (b *builder) functionOf(fn *ssa.Function) *function {
 	path := fn.Pkg.Pkg.Path()
 	if !b.own[path] {
 		module := b.modules[path]
-		if strings.HasSuffix(path, testMainSuffix) {
-			module = "go test"
-		}
 		f := b.boundaries[module]
 		if f == nil {
 			f = &function{name: "[" + module + "]", boundary: true}
@@ -175,7 +179,7 @@ func (b *builder) functionOf(fn *ssa.Function) *function {
 	name := pkg + "." + fn.RelString(fn.Pkg.Pkg)
 	f := b.functions[name]
 	if f == nil {
-		f = &function{name: name}
+		f = &function{name: name, root: isRoot(fn)}
 		if syntax := fn.Syntax(); syntax != nil {
 			start, end := b.fset.Position(syntax.Pos()), b.fset.Position(syntax.End())
 			f.file, f.start, f.end = start.Filename, start.Line, end.Line
@@ -185,6 +189,28 @@ func (b *builder) functionOf(fn *ssa.Function) *function {
 		b.functions[name] = f
 	}
 	return f
+}
+
+func isRoot(fn *ssa.Function) bool {
+	if fn.Name() == "init" {
+		return true
+	}
+	if fn.Pkg.Pkg.Name() == "main" {
+		return fn.Name() == "main"
+	}
+	if fn.Object() == nil || !fn.Object().Exported() {
+		return false
+	}
+	if recv := fn.Signature.Recv(); recv != nil {
+		t := recv.Type()
+		if ptr, ok := t.(*types.Pointer); ok {
+			t = ptr.Elem()
+		}
+		if named, ok := t.(*types.Named); ok {
+			return named.Obj().Exported()
+		}
+	}
+	return true
 }
 
 type inEdge struct {
@@ -198,6 +224,9 @@ type inEdge struct {
 // candidates to be useful, so untraced func values stay unresolved.
 func (b *builder) mergeEdges(traced, byType *callgraph.Graph) {
 	callgraph.GraphVisitEdges(traced, func(e *callgraph.Edge) error {
+		if e.Caller.Func.Pkg != nil && strings.HasSuffix(e.Caller.Func.Pkg.Pkg.Path(), testMainSuffix) {
+			return nil
+		}
 		kind := static
 		if e.Site != nil {
 			b.traced[e.Site] = true
@@ -209,6 +238,9 @@ func (b *builder) mergeEdges(traced, byType *callgraph.Graph) {
 		return nil
 	})
 	callgraph.GraphVisitEdges(byType, func(e *callgraph.Edge) error {
+		if e.Caller.Func.Pkg != nil && strings.HasSuffix(e.Caller.Func.Pkg.Pkg.Path(), testMainSuffix) {
+			return nil
+		}
 		if e.Site != nil && e.Site.Common().IsInvoke() && !b.traced[e.Site] {
 			b.candidates[e.Site]++
 			b.in[e.Callee.Func] = append(b.in[e.Callee.Func], inEdge{e.Caller.Func, candidate})
@@ -257,6 +289,7 @@ func (b *builder) findUnresolved(funcs map[*ssa.Function]bool) {
 		if fn.Pkg == nil || !b.own[fn.Pkg.Pkg.Path()] {
 			continue
 		}
+		enclosing := b.functionOf(fn)
 		for _, block := range fn.Blocks {
 			for _, instr := range block.Instrs {
 				call, ok := instr.(ssa.CallInstruction)
@@ -268,35 +301,44 @@ func (b *builder) findUnresolved(funcs map[*ssa.Function]bool) {
 				_, builtin := call.Common().Value.(*ssa.Builtin)
 				switch {
 				case callee == nil && !b.traced[call] && !builtin:
-					b.g.unresolved = append(b.g.unresolved, fmt.Sprintf("%s:%d dynamic call, no value traced: %d candidates by type", at.Filename, at.Line, b.candidates[call]))
+					b.g.unresolved = append(b.g.unresolved, unresolvedCall{
+						fn:   enclosing,
+						desc: fmt.Sprintf("%s:%d dynamic call, no value traced: %d candidates by type", at.Filename, at.Line, b.candidates[call]),
+					})
 				case callee != nil && callee.Pkg != nil && callee.Pkg.Pkg.Path() == "reflect" &&
 					callee.Signature.Recv() != nil && reflectCalls[callee.Name()]:
-					b.g.unresolved = append(b.g.unresolved, fmt.Sprintf("%s:%d reflect.Value.%s", at.Filename, at.Line, callee.Name()))
+					b.g.unresolved = append(b.g.unresolved, unresolvedCall{
+						fn:   enclosing,
+						desc: fmt.Sprintf("%s:%d reflect.Value.%s", at.Filename, at.Line, callee.Name()),
+					})
 				}
 			}
 		}
 	}
-	sort.Strings(b.g.unresolved)
-	b.g.unresolved = dedupe(b.g.unresolved)
+	sort.Slice(b.g.unresolved, func(i, j int) bool { return b.g.unresolved[i].desc < b.g.unresolved[j].desc })
+	b.g.unresolved = dedupeUnresolved(b.g.unresolved)
 }
 
-// dedupe drops adjacent duplicates: test builds repeat every call site.
-func dedupe(sorted []string) []string {
+// dedupeUnresolved drops adjacent duplicates: test builds repeat every call site.
+func dedupeUnresolved(sorted []unresolvedCall) []unresolvedCall {
 	out := sorted[:0]
-	for i, s := range sorted {
-		if i == 0 || s != sorted[i-1] {
-			out = append(out, s)
+	for i, u := range sorted {
+		if i == 0 || u.desc != sorted[i-1].desc {
+			out = append(out, u)
 		}
 	}
 	return out
 }
 
 type blast struct {
-	touched    []*function
-	reached    []*function // production callers up to entry points, touched excluded
-	testCode   []*function // test code reaching the touched functions, touched excluded
-	entries    []*function // production functions no production function calls
-	boundaries []*function
+	touched         []*function
+	reached         []*function // production callers up to entry points, touched excluded
+	testCode        []*function // test code reaching the touched functions, touched excluded
+	entries         []*function // main, init, exported, or boundary-called functions with no production callers
+	unreachable     []*function // unexported production functions with no callers and not a root
+	boundaries      []*function
+	unresolved      []string // unresolved calls inside the blast radius
+	otherUnresolved int      // unresolved calls elsewhere in the module
 }
 
 // callersOf splits fn's callers into production code (functions and
@@ -332,8 +374,10 @@ func (g *graph) blastRadius(touched []*function) blast {
 		queue = queue[1:]
 		production, testCode := g.callersOf(fn)
 		calledInProduction := false
+		calledByBoundary := false
 		for _, caller := range append(production, testCode...) {
 			calledInProduction = calledInProduction || (!caller.boundary && !caller.test)
+			calledByBoundary = calledByBoundary || caller.boundary
 			if seen[caller] {
 				continue
 			}
@@ -350,10 +394,21 @@ func (g *graph) blastRadius(touched []*function) blast {
 			}
 		}
 		if !fn.test && !calledInProduction {
-			r.entries = append(r.entries, fn)
+			if fn.root || calledByBoundary {
+				r.entries = append(r.entries, fn)
+			} else {
+				r.unreachable = append(r.unreachable, fn)
+			}
 		}
 	}
-	for _, list := range [][]*function{r.reached, r.testCode, r.entries, r.boundaries} {
+	for _, u := range g.unresolved {
+		if seen[u.fn] {
+			r.unresolved = append(r.unresolved, u.desc)
+		} else {
+			r.otherUnresolved++
+		}
+	}
+	for _, list := range [][]*function{r.reached, r.testCode, r.entries, r.unreachable, r.boundaries} {
 		sortByName(list)
 	}
 	return r

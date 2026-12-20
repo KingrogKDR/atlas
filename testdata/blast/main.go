@@ -23,6 +23,8 @@ func fromUnset() string { return unset.Get("unset") }
 
 func handle(svc Service, w io.Writer) { io.WriteString(w, svc.Lookup("handled")) }
 
+func unused() string { return "dead" }
+
 func main() {
 	svc := Service{store: memStore{}}
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { handle(svc, w) })
