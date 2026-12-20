@@ -15,44 +15,69 @@ import (
 	"strings"
 )
 
-const usage = "usage: atlas diff [base]"
+const usage = "usage: atlas <diff|serve> [flags] [base]"
 
 func main() {
-	if len(os.Args) < 2 || os.Args[1] != "diff" || len(os.Args) > 3 {
+	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
 	}
-	if err := diff(os.Args[2:]); err != nil {
+	var err error
+	switch os.Args[1] {
+	case "diff":
+		err = diff(os.Args[2:])
+	case "serve":
+		err = serve(os.Args[2:])
+	default:
+		fmt.Fprintln(os.Stderr, usage)
+		os.Exit(2)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "atlas:", err)
 		os.Exit(1)
 	}
 }
 
 func diff(args []string) error {
-	dir, err := os.Getwd()
+	if len(args) > 1 {
+		return fmt.Errorf("usage: atlas diff [base]")
+	}
+	baseArg := ""
+	if len(args) == 1 {
+		baseArg = args[0]
+	}
+	dir, base, g, r, err := loadDiff(baseArg)
 	if err != nil {
 		return err
+	}
+	report(os.Stdout, dir, base, g, r)
+	return nil
+}
+
+func loadDiff(baseArg string) (dir, base string, g *graph, r blast, err error) {
+	dir, err = os.Getwd()
+	if err != nil {
+		return "", "", nil, blast{}, err
 	}
 	root, err := git(dir, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return err
+		return "", "", nil, blast{}, err
 	}
-	base := ""
-	if len(args) == 1 {
-		if strings.Contains(args[0], "..") {
-			return fmt.Errorf("atlas diff compares [base] against the working tree; %q looks like a range", args[0])
+	if baseArg != "" {
+		if strings.Contains(baseArg, "..") {
+			return "", "", nil, blast{}, fmt.Errorf("atlas compares [base] against the working tree; %q looks like a range", baseArg)
 		}
-		base = args[0]
+		base = baseArg
 	} else if base, err = git(root, "merge-base", "main", "HEAD"); err != nil {
-		return err
+		return "", "", nil, blast{}, err
 	}
 	changed, err := changedLines(root, base)
 	if err != nil {
-		return err
+		return "", "", nil, blast{}, err
 	}
-	g, err := buildGraph(dir)
+	g, err = buildGraph(dir)
 	if err != nil {
-		return err
+		return "", "", nil, blast{}, err
 	}
 
 	var touched []*function
@@ -61,8 +86,7 @@ func diff(args []string) error {
 			touched = append(touched, fn)
 		}
 	}
-	report(os.Stdout, dir, base, g, g.blastRadius(touched))
-	return nil
+	return dir, base, g, g.blastRadius(touched), nil
 }
 
 func overlaps(ranges []lineRange, start, end int) bool {

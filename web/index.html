@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>atlas</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="4" y="4" width="16" height="16" rx="3"/>
+          <circle cx="4" cy="4" r="2" fill="currentColor"/>
+          <circle cx="20" cy="4" r="2" fill="currentColor"/>
+          <circle cx="4" cy="20" r="2" fill="currentColor"/>
+          <circle cx="20" cy="20" r="2" fill="currentColor"/>
+        </svg>
+      </div>
+      <div class="title-chip">
+        <span class="app-name">atlas</span>
+        <span class="sep">/</span>
+        <span id="base-label" class="base-name">diff</span>
+      </div>
+      <div class="segmented" role="group" aria-label="Scope">
+        <button id="scope-diff-btn" class="seg-btn active" type="button">Diff</button>
+        <button id="scope-all-btn" class="seg-btn" type="button">All</button>
+      </div>
+      <div class="search-wrap">
+        <input id="search-input" type="search" placeholder="Jump to function… (/)" autocomplete="off" list="fn-datalist">
+        <datalist id="fn-datalist"></datalist>
+      </div>
+    </div>
+    <div class="top-right">
+      <span id="summary-pill" class="meta-chip"></span>
+      <span id="stats-chip" class="meta-chip muted-chip"></span>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div id="cy" class="canvas-grid"></div>
+    <div id="empty-state" class="empty hidden">No production functions in the blast radius.</div>
+
+    <!-- Floating top-center toolbar -->
+    <div class="floating-toolbar" role="toolbar" aria-label="Graph controls">
+      <button id="zoom-in-btn" class="icon-btn" type="button" title="Zoom in">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35M11 8v6M8 11h6"/></svg>
+      </button>
+      <button id="zoom-out-btn" class="icon-btn" type="button" title="Zoom out">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35M8 11h6"/></svg>
+      </button>
+      <button id="fit-btn" class="icon-btn" type="button" title="Fit graph">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+      </button>
+      <button id="grid-btn" class="icon-btn active" type="button" title="Toggle dot grid">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="5" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="19" cy="5" r="1"/><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="19" r="1"/><circle cx="12" cy="19" r="1"/><circle cx="19" cy="19" r="1"/></svg>
+      </button>
+      <button id="pkg-btn" class="icon-btn" type="button" title="Toggle package boxes">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3" stroke-dasharray="3 2"/><rect x="7" y="8" width="4" height="4" rx="1"/><rect x="13" y="12" width="4" height="4" rx="1"/></svg>
+      </button>
+      <button id="dir-btn" class="icon-btn" type="button" title="Toggle horizontal / vertical flow">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </button>
+      <button id="constellation-btn" class="icon-btn" type="button" title="Toggle Obsidian constellation / flow layout">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="6" r="1.5"/><circle cx="19" cy="7" r="1.5"/><circle cx="6" cy="18" r="1.5"/><circle cx="18" cy="17" r="1.5"/><path d="M9.5 10.5L6.2 7.2M14.5 10.5L17.8 8M9.5 13.5L7 16.8M14.5 13.5L16.8 16"/></svg>
+      </button>
+      <span id="depth-divider" class="toolbar-divider"></span>
+      <label id="depth-wrap" class="depth-control">
+        <span class="depth-label">Depth</span>
+        <input id="depth-slider" type="range" min="1" max="1" value="1">
+        <span id="depth-value" class="depth-readout">1/1</span>
+      </label>
+      <button id="isolate-reset-btn" class="pill-btn hidden" type="button">Show all</button>
+    </div>
+
+    <!-- Floating top-right inspector & lists card -->
+    <aside id="inspector-card" class="floating-panel">
+      <div id="inspector-resizer" class="panel-resizer" title="Drag to resize"></div>
+      <div class="panel-header">
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-tab="details" type="button">Inspector</button>
+          <button class="tab" data-tab="tests" type="button">Tests <span id="test-count" class="badge">0</span></button>
+          <button class="tab" data-tab="unresolved" type="button">Unresolved <span id="unresolved-count" class="badge">0</span></button>
+        </div>
+        <button id="panel-toggle-btn" class="icon-btn small" type="button" title="Collapse panel">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div id="tab-details" class="tab-body">
+        <div id="details-empty" class="panel-empty">Click any function to trace its full call chain, preview its source code, and open it in your editor (or copy file:line).</div>
+        <div id="details-content" class="hidden">
+          <div class="detail-head">
+            <div id="detail-name" class="detail-title mono"></div>
+            <div id="detail-loc" class="detail-sub mono"></div>
+          </div>
+          <div id="detail-tags" class="tag-row"></div>
+          <div class="action-row">
+            <button id="detail-open-btn" class="primary-btn" type="button">Open in editor / Copy</button>
+            <button id="detail-focus-btn" class="secondary-btn" type="button">Focus chain</button>
+          </div>
+
+          <div class="section-block">
+            <div class="field-label">Called by (<span id="callers-count">0</span>)</div>
+            <div id="detail-callers" class="chip-list"></div>
+          </div>
+          <div class="section-block">
+            <div class="field-label">Calls (<span id="callees-count">0</span>)</div>
+            <div id="detail-callees" class="chip-list"></div>
+          </div>
+
+          <div id="source-section" class="section-block hidden">
+            <div class="section-head">
+              <div class="field-label">Source</div>
+              <button id="source-expand-btn" class="icon-btn small" type="button" title="Expand code">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+              </button>
+            </div>
+            <pre id="detail-source" class="code-box"></pre>
+          </div>
+        </div>
+      </div>
+
+      <div id="tab-tests" class="tab-body hidden">
+        <ul id="test-list" class="item-list"></ul>
+      </div>
+
+      <div id="tab-unresolved" class="tab-body hidden">
+        <div id="unresolved-heading" class="sub-heading">In blast radius</div>
+        <ul id="unresolved-list" class="item-list mono"></ul>
+        <div id="other-unresolved-panel" class="hidden">
+          <details class="other-details">
+            <summary>Elsewhere in module (<span id="other-unresolved-count">0</span>)</summary>
+            <ul id="other-unresolved-list" class="item-list mono"></ul>
+          </details>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Re-open panel button when collapsed -->
+    <button id="panel-open-btn" class="floating-reopen hidden" type="button">Inspector</button>
+
+    <!-- Floating bottom-center legend dock -->
+    <div class="floating-dock">
+      <span class="has-tip" data-tip="A function whose source lines changed between base and your working tree."><i class="swatch touched"></i>Touched</span>
+      <span class="has-tip" data-tip="Handwritten production function not modified in this diff."><i class="swatch unchanged"></i>Unchanged</span>
+      <span class="has-tip" data-tip="Production function no other production function calls: main, init, exported API, or a framework callback."><i class="swatch entry"></i>Entry point</span>
+      <span class="has-tip" data-tip="Unexported or internal production function with no callers and no framework callback reaching it."><i class="swatch unreachable"></i>Unreachable</span>
+      <span class="has-tip" data-tip="External dependency module or stdlib package, collapsed into one boundary."><i class="swatch boundary"></i>Boundary</span>
+      <span class="has-tip legend-generated" data-tip="Auto-generated file ('Code generated … DO NOT EDIT.'). Shown faded and italic with a dotted border."><i class="swatch generated"></i>Generated</span>
+      <span class="dock-sep"></span>
+      <span class="has-tip" data-tip="Callers leading up from entry points to the selected function."><i class="line upstream"></i>Upstream</span>
+      <span class="has-tip" data-tip="Callees invoked directly or transitively by the selected function."><i class="line downstream"></i>Downstream</span>
+      <span class="has-tip" data-tip="Interface or func-value call whose concrete target was traced by VTA."><i class="line dynamic"></i>Dynamic</span>
+      <span class="has-tip" data-tip="Interface call with no traced value; linked to every type that fits (possible, not proven)."><i class="line candidate"></i>Candidate</span>
+    </div>
+  </main>
+
+  <!-- Full-screen centered code modal -->
+  <div id="code-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <div id="modal-title" class="detail-title mono"></div>
+          <div id="modal-sub" class="detail-sub mono"></div>
+        </div>
+        <div class="modal-actions">
+          <button id="modal-open-btn" class="primary-btn" type="button">Open in editor / Copy</button>
+          <button id="modal-close-btn" class="icon-btn" type="button" title="Close (Esc)">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
+      <pre id="modal-source" class="code-box modal-code"></pre>
+    </div>
+  </div>
+
+  <div id="tooltip" class="floating-tooltip hidden" role="tooltip"></div>
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="vendor/cytoscape.min.js"></script>
+  <script src="vendor/elk.bundled.js"></script>
+  <script src="vendor/cytoscape-elk.js"></script>
+  <script src="theme.js"></script>
+  <script src="highlight.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

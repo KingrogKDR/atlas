@@ -4,7 +4,7 @@ How atlas works inside. Terms in **bold** are defined in [GLOSSARY.md](../GLOSSA
 
 ## The whole system
 
-Solid: built. Dashed: planned ([#2](https://github.com/KingrogKDR/atlas/issues/2) graph view, [#3](https://github.com/KingrogKDR/atlas/issues/3) ledger).
+Solid: built. Dashed: planned ([#3](https://github.com/KingrogKDR/atlas/issues/3) ledger).
 
 ```mermaid
 flowchart LR
@@ -15,7 +15,7 @@ flowchart LR
 
     subgraph atlas[atlas binary]
         diff[git.go<br/>changed lines]
-        graph[graph.go<br/>call graph]
+        callgraph[graph.go<br/>call graph]
         radius[blast radius]
         ledger[(ledger<br/>SQLite)]
     end
@@ -23,18 +23,18 @@ flowchart LR
     subgraph outputs[Outputs]
         text[atlas diff<br/>text report]
         web[atlas serve<br/>browser graph]
-        nvim[nvim<br/>open file:line]
+        editor[editor<br/>open file:line]
     end
 
     git --> diff
-    repo --> graph
+    repo --> callgraph
     diff -- touched lines --> radius
-    graph -- functions + callers --> radius
+    callgraph -- functions + callers --> radius
     radius --> text
-    radius -.-> web
+    radius --> web
     ledger -.-> web
     web -.-> ledger
-    web -.-> nvim
+    web --> editor
 ```
 
 ## `atlas diff`, step by step
@@ -137,10 +137,12 @@ Arrows point from callee to caller, the direction of the walk.
 
 ```
 atlas/
-├── main.go        CLI, matching changed lines to functions, text report
+├── main.go        CLI (`diff`, `serve`), matching changed lines to functions, text report
 ├── git.go         base → working-tree diff as changed line ranges
 ├── graph.go       call graph (load, SSA, VTA/CHA, folding), unresolved calls, blast radius
-├── atlas_test.go  diff parsing, blast radius on the fixture
+├── serve.go       HTTP server (`/api/graph`, `/api/source`, `/api/open`, embedded `web/`), editor open
+├── web/           Cytoscape.js + ELK browser UI and vendored JS libraries
+├── atlas_test.go  diff parsing, blast radius, HTTP API tests on the fixture
 ├── testdata/blast fixture module: every kind of call in ~40 lines
 ├── GLOSSARY.md    domain terms
 └── docs/

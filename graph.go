@@ -23,6 +23,7 @@ import (
 // standing for a whole dependency module.
 type function struct {
 	name           string
+	pkg            string
 	file           string
 	start, end     int
 	generated      bool
@@ -52,6 +53,19 @@ const (
 	dynamic            // through an interface or func value; VTA traced the value
 	candidate          // VTA traced no value; the type merely fits (CHA)
 )
+
+func (k callKind) String() string {
+	switch k {
+	case static:
+		return "static"
+	case dynamic:
+		return "dynamic"
+	case candidate:
+		return "candidate"
+	default:
+		return fmt.Sprintf("callKind(%d)", int(k))
+	}
+}
 
 // testMainSuffix marks the main packages `go test` synthesizes to run tests.
 const testMainSuffix = ".test"
@@ -179,7 +193,7 @@ func (b *builder) functionOf(fn *ssa.Function) *function {
 	name := pkg + "." + fn.RelString(fn.Pkg.Pkg)
 	f := b.functions[name]
 	if f == nil {
-		f = &function{name: name, entryCandidate: isEntryCandidate(fn)}
+		f = &function{name: name, pkg: pkg, entryCandidate: isEntryCandidate(fn)}
 		if syntax := fn.Syntax(); syntax != nil {
 			start, end := b.fset.Position(syntax.Pos()), b.fset.Position(syntax.End())
 			f.file, f.start, f.end = start.Filename, start.Line, end.Line
@@ -333,6 +347,12 @@ func dedupeUnresolved(sorted []unresolvedCall) []unresolvedCall {
 	return out
 }
 
+type callEdge struct {
+	caller *function
+	callee *function
+	kind   callKind
+}
+
 type blast struct {
 	touched         []*function
 	reached         []*function // production callers up to entry points, touched excluded
@@ -340,8 +360,10 @@ type blast struct {
 	entries         []*function // entry-candidate or boundary-called functions with no production callers
 	unreachable     []*function // non-entry production functions with no callers
 	boundaries      []*function
-	unresolved      []string // unresolved calls in production blast-radius functions
-	otherUnresolved []string // unresolved calls elsewhere in the module
+	depths          map[*function]int // shortest hop count from touched functions
+	edges           []callEdge        // production and boundary edges inside the blast radius
+	unresolved      []string          // unresolved calls in production blast-radius functions
+	otherUnresolved []string          // unresolved calls elsewhere in the module
 }
 
 // callersOf splits fn's callers into production code (functions and
@@ -366,16 +388,26 @@ func (g *graph) callersOf(fn *function) (production, testCode []*function) {
 // code calling back into the module. Paths through test helpers continue, so
 // tests reaching a change through them are found.
 func (g *graph) blastRadius(touched []*function) blast {
-	r := blast{touched: touched}
+	r := blast{
+		touched: touched,
+		depths:  map[*function]int{},
+	}
 	seen := map[*function]bool{}
 	for _, fn := range touched {
 		seen[fn] = true
+		r.depths[fn] = 0
 	}
 	queue := append([]*function(nil), touched...)
 	for len(queue) > 0 {
 		fn := queue[0]
 		queue = queue[1:]
+		depth := r.depths[fn]
 		production, testCode := g.callersOf(fn)
+		if !fn.test {
+			for _, caller := range production {
+				r.edges = append(r.edges, callEdge{caller: caller, callee: fn, kind: g.callers[fn][caller]})
+			}
+		}
 		calledInProduction := false
 		calledByBoundary := false
 		for _, caller := range append(production, testCode...) {
@@ -385,6 +417,7 @@ func (g *graph) blastRadius(touched []*function) blast {
 				continue
 			}
 			seen[caller] = true
+			r.depths[caller] = depth + 1
 			switch {
 			case caller.boundary:
 				r.boundaries = append(r.boundaries, caller)
@@ -414,6 +447,12 @@ func (g *graph) blastRadius(touched []*function) blast {
 	for _, list := range [][]*function{r.reached, r.testCode, r.entries, r.unreachable, r.boundaries} {
 		sortByName(list)
 	}
+	sort.Slice(r.edges, func(i, j int) bool {
+		if r.edges[i].caller.name != r.edges[j].caller.name {
+			return r.edges[i].caller.name < r.edges[j].caller.name
+		}
+		return r.edges[i].callee.name < r.edges[j].callee.name
+	})
 	return r
 }
 
