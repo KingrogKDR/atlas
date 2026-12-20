@@ -89,7 +89,7 @@
       </div>
 
       <div id="tab-details" class="tab-body">
-        <div id="details-empty" class="panel-empty">Click any function to trace its full call chain, preview its source code, and open it in nvim (or copy file:line).</div>
+        <div id="details-empty" class="panel-empty">Click any function to trace its full call chain, preview its source code, and open it in your editor (or copy file:line).</div>
         <div id="details-content" class="hidden">
           <div class="detail-head">
             <div id="detail-name" class="detail-title mono"></div>
@@ -97,7 +97,7 @@
           </div>
           <div id="detail-tags" class="tag-row"></div>
           <div class="action-row">
-            <button id="detail-open-btn" class="primary-btn" type="button">Open in nvim / Copy</button>
+            <button id="detail-open-btn" class="primary-btn" type="button">Open in editor / Copy</button>
             <button id="detail-focus-btn" class="secondary-btn" type="button">Focus chain</button>
           </div>
 
@@ -166,7 +166,7 @@
           <div id="modal-sub" class="detail-sub mono"></div>
         </div>
         <div class="modal-actions">
-          <button id="modal-open-btn" class="primary-btn" type="button">Open in nvim / Copy</button>
+          <button id="modal-open-btn" class="primary-btn" type="button">Open in editor / Copy</button>
           <button id="modal-close-btn" class="icon-btn" type="button" title="Close (Esc)">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
           </button>
@@ -176,11 +176,13 @@
     </div>
   </div>
 
+  <div id="tooltip" class="floating-tooltip hidden" role="tooltip"></div>
   <div id="toast" class="toast hidden"></div>
 
   <script src="vendor/cytoscape.min.js"></script>
   <script src="vendor/elk.bundled.js"></script>
   <script src="vendor/cytoscape-elk.js"></script>
+  <script src="theme.js"></script>
   <script src="highlight.js"></script>
   <script src="app.js"></script>
 </body>

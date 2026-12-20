@@ -271,3 +271,18 @@ func TestServeOpenAPI(t *testing.T) {
 		t.Errorf("missing file status = %d, want 404", rec.Code)
 	}
 }
+
+func TestBuildEditorArgs(t *testing.T) {
+	bin, args := buildEditorArgs("code", "/repo/a.go", 42)
+	if bin != "code" || !reflect.DeepEqual(args, []string{"--goto", "/repo/a.go:42"}) {
+		t.Errorf("code = %q %v", bin, args)
+	}
+	bin, args = buildEditorArgs("zed", "/repo/a.go", 42)
+	if bin != "zed" || !reflect.DeepEqual(args, []string{"/repo/a.go:42"}) {
+		t.Errorf("zed = %q %v", bin, args)
+	}
+	bin, args = buildEditorArgs("kitty nvim +{line} {file}", "/repo/a.go", 42)
+	if bin != "kitty" || !reflect.DeepEqual(args, []string{"nvim", "+42", "/repo/a.go"}) {
+		t.Errorf("template = %q %v", bin, args)
+	}
+}

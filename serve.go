@@ -81,11 +81,12 @@ func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	addr := fs.String("addr", defaultServeAddr, "address to listen on")
 	nvimSocket := fs.String("nvim", os.Getenv("NVIM"), "neovim server socket path")
+	editorFlag := fs.String("editor", "", "editor command (defaults to $ATLAS_EDITOR, $VISUAL, or $EDITOR)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() > 1 {
-		return fmt.Errorf("usage: atlas serve [--addr %s] [--nvim socket] [base]", defaultServeAddr)
+		return fmt.Errorf("usage: atlas serve [--addr %s] [--editor cmd] [--nvim socket] [base]", defaultServeAddr)
 	}
 	baseArg := ""
 	if fs.NArg() == 1 {
@@ -97,21 +98,14 @@ func serve(args []string) error {
 		return err
 	}
 
-	var opener func(string, int) error
-	if *nvimSocket != "" {
-		opener = openInNvim(*nvimSocket)
-	}
+	editorDesc, opener := resolveEditor(*nvimSocket, *editorFlag)
 
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", *addr, err)
 	}
 	fmt.Printf("atlas serve listening on http://%s\n", ln.Addr())
-	if *nvimSocket != "" {
-		fmt.Printf("nvim socket: %s\n", *nvimSocket)
-	} else {
-		fmt.Println("nvim socket: not set (pass --nvim or run inside nvim; clicks will copy file:line)")
-	}
+	fmt.Printf("editor: %s\n", editorDesc)
 	return http.Serve(ln, newServeHandler(dir, base, g, r, opener))
 }
 
@@ -222,7 +216,7 @@ func newServeHandler(dir, base string, g *graph, r blast, open func(file string,
 		resp := openResponse{Target: target}
 		if open != nil {
 			if err := open(abs, body.Line); err != nil {
-				http.Error(w, fmt.Sprintf("open in nvim: %v", err), http.StatusBadGateway)
+				http.Error(w, fmt.Sprintf("open in editor: %v", err), http.StatusBadGateway)
 				return
 			}
 			resp.Opened = true
@@ -430,6 +424,95 @@ func buildGraphResponse(dir, base string, g *graph, r blast, includeAll bool) gr
 	}
 	sort.Slice(resp.TestCode, func(i, j int) bool { return resp.TestCode[i].Name < resp.TestCode[j].Name })
 	return resp
+}
+
+func resolveEditor(nvimSocket, editorFlag string) (string, func(file string, line int) error) {
+	if nvimSocket != "" {
+		return "nvim (" + nvimSocket + ")", openInNvim(nvimSocket)
+	}
+	editor := editorFlag
+	for _, env := range []string{"ATLAS_EDITOR", "VISUAL", "EDITOR"} {
+		if editor == "" {
+			editor = os.Getenv(env)
+		}
+	}
+	editor = strings.TrimSpace(editor)
+	if editor == "" {
+		return "none (set --editor, $EDITOR, or --nvim; clicks will copy file:line)", nil
+	}
+	base := filepath.Base(strings.Fields(editor)[0])
+	if base == "nvim" && !strings.Contains(editor, "{file}") {
+		if sock := findRunningNvimSocket(); sock != "" {
+			return "nvim (" + sock + ")", openInNvim(sock)
+		}
+		return "nvim (no running socket found; pass --nvim or --editor template; clicks will copy file:line)", nil
+	}
+	if isTerminalEditor(base) && !strings.Contains(editor, "{file}") {
+		return fmt.Sprintf("%s (terminal editor needs --editor template e.g. 'kitty %s +{line} {file}'; clicks will copy file:line)", base, base), nil
+	}
+	return editor, openInEditor(editor)
+}
+
+func isTerminalEditor(name string) bool {
+	switch name {
+	case "vim", "vi", "nano", "hx", "helix", "emacs", "micro":
+		return true
+	}
+	return false
+}
+
+func findRunningNvimSocket() string {
+	dir := os.Getenv("XDG_RUNTIME_DIR")
+	if dir == "" {
+		return ""
+	}
+	matches, err := filepath.Glob(filepath.Join(dir, "nvim.*.0"))
+	if err != nil || len(matches) == 0 {
+		return ""
+	}
+	// Pick the most recently created socket if multiple nvim instances exist.
+	sort.Slice(matches, func(i, j int) bool {
+		fi, errI := os.Stat(matches[i])
+		fj, errJ := os.Stat(matches[j])
+		if errI != nil || errJ != nil {
+			return matches[i] > matches[j]
+		}
+		return fi.ModTime().After(fj.ModTime())
+	})
+	return matches[0]
+}
+
+func buildEditorArgs(editor, file string, line int) (string, []string) {
+	fields := strings.Fields(editor)
+	if strings.Contains(editor, "{file}") || strings.Contains(editor, "{line}") {
+		lineStr := strconv.Itoa(line)
+		args := make([]string, len(fields)-1)
+		for i, f := range fields[1:] {
+			f = strings.ReplaceAll(f, "{file}", file)
+			f = strings.ReplaceAll(f, "{line}", lineStr)
+			args[i] = f
+		}
+		return fields[0], args
+	}
+	target := fmt.Sprintf("%s:%d", file, line)
+	switch filepath.Base(fields[0]) {
+	case "code", "code-insiders", "codium", "cursor", "windsurf", "antigravity", "agy":
+		return fields[0], append(fields[1:], "--goto", target)
+	default:
+		return fields[0], append(fields[1:], target)
+	}
+}
+
+func openInEditor(editor string) func(file string, line int) error {
+	return func(file string, line int) error {
+		bin, args := buildEditorArgs(editor, file, line)
+		cmd := exec.Command(bin, args...)
+		if err := cmd.Start(); err != nil {
+			return fmt.Errorf("%s: %w", bin, err)
+		}
+		go func() { _ = cmd.Wait() }()
+		return nil
+	}
 }
 
 func openInNvim(socket string) func(file string, line int) error {

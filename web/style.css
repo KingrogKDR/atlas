@@ -641,21 +641,13 @@ body {
   z-index: 30;
 }
 
-/* Instant Catppuccin hover tooltips on legend items & inspector tags */
-.has-tip {
-  position: relative;
-  cursor: help;
-}
+/* Viewport-clamped floating tooltip (never clipped by panels) */
+.has-tip { cursor: help; }
 
-.has-tip::after {
-  content: attr(data-tip);
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 8px);
-  transform: translateX(-50%) translateY(4px);
-  width: max-content;
-  max-width: 240px;
-  padding: 6px 9px;
+.floating-tooltip {
+  position: fixed;
+  max-width: 260px;
+  padding: 6px 10px;
   border-radius: 8px;
   background: var(--base);
   border: 1px solid var(--surface1);
@@ -663,28 +655,12 @@ body {
   font-family: Inter, system-ui, -apple-system, sans-serif;
   font-size: 11px;
   font-weight: 400;
+  font-style: normal;
   line-height: 1.4;
   white-space: normal;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
   pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.12s ease, transform 0.12s ease;
-  z-index: 40;
-}
-
-.has-tip:hover::after {
-  opacity: 1;
-  transform: translateX(-50%) translateY(0);
-}
-
-.tag.has-tip::after {
-  top: calc(100% + 6px);
-  bottom: auto;
-  transform: translateX(-50%) translateY(-4px);
-}
-
-.tag.has-tip:hover::after {
-  transform: translateX(-50%) translateY(0);
+  z-index: 60;
 }
 
 .hidden { display: none !important; }
