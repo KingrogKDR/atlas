@@ -127,7 +127,7 @@
       </div>
 
       <div id="tab-unresolved" class="tab-body hidden">
-        <div class="sub-heading">In blast radius</div>
+        <div id="unresolved-heading" class="sub-heading">In blast radius</div>
         <ul id="unresolved-list" class="item-list mono"></ul>
         <div id="other-unresolved-panel" class="hidden">
           <details class="other-details">
@@ -146,7 +146,7 @@
       <span class="has-tip" data-tip="A function whose source lines changed between base and your working tree."><i class="swatch touched"></i>Touched</span>
       <span class="has-tip" data-tip="Production function no other production function calls: main, init, exported API, or a framework callback."><i class="swatch entry"></i>Entry point</span>
       <span class="has-tip" data-tip="Unexported or internal production function with no callers and no framework callback reaching it."><i class="swatch unreachable"></i>Unreachable</span>
-      <span class="has-tip" data-tip="External dependency module or stdlib package, collapsed into one node."><i class="swatch boundary"></i>Boundary</span>
+      <span class="has-tip" data-tip="External dependency module or stdlib package, collapsed into one boundary."><i class="swatch boundary"></i>Boundary</span>
       <span class="has-tip" data-tip="Function in a file marked 'Code generated … DO NOT EDIT.'"><i class="swatch generated"></i>Generated</span>
       <span class="dock-sep"></span>
       <span class="has-tip" data-tip="Callers leading up from entry points to the selected function."><i class="line upstream"></i>Upstream</span>
@@ -180,6 +180,7 @@
   <script src="vendor/cytoscape.min.js"></script>
   <script src="vendor/elk.bundled.js"></script>
   <script src="vendor/cytoscape-elk.js"></script>
+  <script src="highlight.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

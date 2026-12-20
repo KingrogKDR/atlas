@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -146,13 +147,19 @@ func newServeHandler(dir, base string, g *graph, r blast, open func(file string,
 		}
 		q := req.URL.Query()
 		file := q.Get("file")
-		var start, end int
-		if _, err := fmt.Sscanf(q.Get("start"), "%d", &start); err != nil || start < 1 {
+		start, err := strconv.Atoi(q.Get("start"))
+		if err != nil || start < 1 {
 			http.Error(w, "start must be >= 1", http.StatusBadRequest)
 			return
 		}
-		if _, err := fmt.Sscanf(q.Get("end"), "%d", &end); err != nil || end < start {
-			end = start + 40
+		end := start + 40
+		if endParam := q.Get("end"); endParam != "" {
+			parsedEnd, err := strconv.Atoi(endParam)
+			if err != nil || parsedEnd < start {
+				http.Error(w, "end must be >= start", http.StatusBadRequest)
+				return
+			}
+			end = parsedEnd
 		}
 		abs, rel, status, msg := resolveModuleFile(dir, file)
 		if status != 0 {
@@ -237,13 +244,22 @@ func resolveModuleFile(dir, file string) (abs, rel string, errStatus int, errMsg
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", "", http.StatusBadRequest, "file outside module directory"
 	}
-	if _, err := os.Stat(abs); err != nil {
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", "", http.StatusInternalServerError, fmt.Sprintf("resolve module dir: %v", err)
+	}
+	realAbs, err := filepath.EvalSymlinks(abs)
+	if err != nil {
 		if os.IsNotExist(err) {
 			return "", "", http.StatusNotFound, "file not found"
 		}
 		return "", "", http.StatusInternalServerError, fmt.Sprintf("stat %s: %v", rel, err)
 	}
-	return abs, rel, 0, ""
+	realRel, err := filepath.Rel(realDir, realAbs)
+	if err != nil || realRel == ".." || strings.HasPrefix(realRel, ".."+string(filepath.Separator)) {
+		return "", "", http.StatusBadRequest, "file outside module directory"
+	}
+	return realAbs, realRel, 0, ""
 }
 
 func buildGraphResponse(dir, base string, g *graph, r blast, includeAll bool) graphResponse {
@@ -376,27 +392,38 @@ func buildGraphResponse(dir, base string, g *graph, r blast, includeAll bool) gr
 	sort.Slice(resp.Functions, func(i, j int) bool { return resp.Functions[i].ID < resp.Functions[j].ID })
 
 	testAdded := map[*function]bool{}
-	for _, list := range [][]*function{r.touched, r.testCode} {
-		for _, fn := range list {
-			if !fn.test || testAdded[fn] {
-				continue
+	addTest := func(fn *function) {
+		if !fn.test || testAdded[fn] {
+			return
+		}
+		testAdded[fn] = true
+		resp.TestCode = append(resp.TestCode, apiTestCode{
+			Name: fn.name,
+			File: relPath(fn.file),
+			Line: fn.start,
+		})
+	}
+	if includeAll {
+		for _, fn := range g.functions {
+			addTest(fn)
+		}
+		for _, u := range g.unresolved {
+			resp.Unresolved = append(resp.Unresolved, trimPrefix(u.desc))
+		}
+	} else {
+		for _, list := range [][]*function{r.touched, r.testCode} {
+			for _, fn := range list {
+				addTest(fn)
 			}
-			testAdded[fn] = true
-			resp.TestCode = append(resp.TestCode, apiTestCode{
-				Name: fn.name,
-				File: relPath(fn.file),
-				Line: fn.start,
-			})
+		}
+		for _, u := range r.unresolved {
+			resp.Unresolved = append(resp.Unresolved, trimPrefix(u))
+		}
+		for _, u := range r.otherUnresolved {
+			resp.OtherUnresolved = append(resp.OtherUnresolved, trimPrefix(u))
 		}
 	}
 	sort.Slice(resp.TestCode, func(i, j int) bool { return resp.TestCode[i].Name < resp.TestCode[j].Name })
-
-	for _, u := range r.unresolved {
-		resp.Unresolved = append(resp.Unresolved, trimPrefix(u))
-	}
-	for _, u := range r.otherUnresolved {
-		resp.OtherUnresolved = append(resp.OtherUnresolved, trimPrefix(u))
-	}
 	return resp
 }
 

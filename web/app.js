@@ -283,6 +283,7 @@ let showPkgBoxes = null; // null = auto (>1 package)
 let currentDepth = 1;
 let selectedFn = null;
 let lastSource = null;
+let sourceReqId = 0;
 let isolatedId = null;
 let inOverview = false;
 const pinnedPositions = new Map();
@@ -333,80 +334,8 @@ async function openLocation(file, line) {
   }
 }
 
-const GO_KEYWORDS = new Set([
-  'break', 'case', 'chan', 'const', 'continue', 'default', 'defer', 'else',
-  'fallthrough', 'for', 'func', 'go', 'goto', 'if', 'import', 'interface',
-  'map', 'package', 'range', 'return', 'select', 'struct', 'switch', 'type', 'var',
-]);
-
-const GO_BUILTINS = new Set([
-  'any', 'append', 'bool', 'byte', 'cap', 'clear', 'close', 'comparable',
-  'complex', 'complex64', 'complex128', 'copy', 'delete', 'error', 'false',
-  'float32', 'float64', 'imag', 'int', 'int8', 'int16', 'int32', 'int64',
-  'iota', 'len', 'make', 'max', 'min', 'new', 'nil', 'panic', 'print',
-  'println', 'real', 'recover', 'rune', 'string', 'true', 'uint', 'uint8',
-  'uint16', 'uint32', 'uint64', 'uintptr',
-]);
-
-const GO_TOKEN_RE = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|`[^`]*`|'(?:\\.|[^'\\])*'|\b0[xX][0-9a-fA-F_]+\b|\b\d+(?:\.\d+)?\b|\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
-
-function highlightGoLine(line, container) {
-  let last = 0;
-  GO_TOKEN_RE.lastIndex = 0;
-  let m;
-  while ((m = GO_TOKEN_RE.exec(line)) !== null) {
-    if (m.index > last) {
-      container.appendChild(document.createTextNode(line.slice(last, m.index)));
-    }
-    const tok = m[0];
-    let cls = '';
-    if (tok.startsWith('//') || tok.startsWith('/*')) {
-      cls = 'tok-com';
-    } else if (tok[0] === '"' || tok[0] === '`' || tok[0] === "'") {
-      cls = 'tok-str';
-    } else if (tok[0] >= '0' && tok[0] <= '9') {
-      cls = 'tok-num';
-    } else if (GO_KEYWORDS.has(tok)) {
-      cls = 'tok-kw';
-    } else if (GO_BUILTINS.has(tok)) {
-      cls = 'tok-bi';
-    } else if (line[GO_TOKEN_RE.lastIndex] === '(') {
-      cls = 'tok-fn';
-    } else if (tok[0] >= 'A' && tok[0] <= 'Z') {
-      cls = 'tok-type';
-    }
-    if (cls) {
-      const span = document.createElement('span');
-      span.className = cls;
-      span.textContent = tok;
-      container.appendChild(span);
-    } else {
-      container.appendChild(document.createTextNode(tok));
-    }
-    last = GO_TOKEN_RE.lastIndex;
-  }
-  if (last < line.length) {
-    container.appendChild(document.createTextNode(line.slice(last)));
-  }
-}
-
-function renderCodeLines(box, data) {
-  box.innerHTML = '';
-  data.lines.forEach((line, idx) => {
-    const row = document.createElement('div');
-    row.className = 'code-line';
-    const ln = document.createElement('span');
-    ln.className = 'code-ln';
-    ln.textContent = String(data.start + idx);
-    const txt = document.createElement('span');
-    txt.className = 'code-txt';
-    highlightGoLine(line, txt);
-    row.append(ln, txt);
-    box.appendChild(row);
-  });
-}
-
 async function loadSourcePreview(fn) {
+  const reqId = ++sourceReqId;
   const section = document.getElementById('source-section');
   const box = document.getElementById('detail-source');
   lastSource = null;
@@ -423,13 +352,17 @@ async function loadSourcePreview(fn) {
       end: String(fn.endLine || fn.line + 40),
     });
     const res = await fetch(`/api/source?${params}`);
+    if (reqId !== sourceReqId) return;
     if (!res.ok) {
       box.textContent = `Could not load source (HTTP ${res.status})`;
       return;
     }
-    lastSource = await res.json();
+    const data = await res.json();
+    if (reqId !== sourceReqId) return;
+    lastSource = data;
     renderCodeLines(box, lastSource);
   } catch (err) {
+    if (reqId !== sourceReqId) return;
     box.textContent = `Could not load source: ${err.message}`;
   }
 }
@@ -476,7 +409,6 @@ function showDetails(node) {
   const fn = node.data('meta');
   selectedFn = fn;
 
-  // Ensure Inspector panel is visible on Details tab.
   document.getElementById('inspector-card').classList.remove('hidden');
   document.getElementById('panel-open-btn').classList.add('hidden');
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === 'details'));
@@ -769,13 +701,15 @@ function renderLists(data) {
     testList.appendChild(li);
   }
 
+  document.getElementById('unresolved-heading').textContent =
+    scopeMode === 'all' ? 'In this module' : 'In blast radius';
   document.getElementById('unresolved-count').textContent = data.unresolved.length;
   const unresolvedList = document.getElementById('unresolved-list');
   unresolvedList.innerHTML = '';
   if (data.unresolved.length === 0) {
     const li = document.createElement('li');
     li.className = 'panel-empty';
-    li.textContent = 'None in blast radius.';
+    li.textContent = scopeMode === 'all' ? 'None in this module.' : 'None in blast radius.';
     unresolvedList.appendChild(li);
   }
   for (const u of data.unresolved) {
@@ -801,7 +735,21 @@ function renderLists(data) {
 function exitIsolation() {
   isolatedId = null;
   document.getElementById('isolate-reset-btn').classList.add('hidden');
+  const focusBtn = document.getElementById('detail-focus-btn');
+  focusBtn.classList.remove('active');
+  focusBtn.textContent = 'Focus chain';
   renderGraph(currentDepth);
+}
+
+async function safeLoadScope(scope) {
+  try {
+    await loadScope(scope);
+  } catch (err) {
+    const empty = document.getElementById('empty-state');
+    empty.textContent = `Failed to load graph: ${err.message}`;
+    empty.classList.remove('hidden');
+    showToast(`Failed to load graph: ${err.message}`);
+  }
 }
 
 async function loadScope(scope) {
@@ -846,8 +794,8 @@ async function loadScope(scope) {
 function setupControls() {
   bindSmoothWheel(document.getElementById('cy'));
 
-  document.getElementById('scope-diff-btn').addEventListener('click', () => loadScope('diff'));
-  document.getElementById('scope-all-btn').addEventListener('click', () => loadScope('all'));
+  document.getElementById('scope-diff-btn').addEventListener('click', () => safeLoadScope('diff'));
+  document.getElementById('scope-all-btn').addEventListener('click', () => safeLoadScope('all'));
 
   const search = document.getElementById('search-input');
   search.addEventListener('change', () => {
@@ -876,7 +824,6 @@ function setupControls() {
     }
   });
 
-  // Resizable inspector panel (drag left edge)
   const panelEl = document.getElementById('inspector-card');
   const resizer = document.getElementById('inspector-resizer');
   resizer.addEventListener('pointerdown', (e) => {
