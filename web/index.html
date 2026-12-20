@@ -144,10 +144,11 @@
     <!-- Floating bottom-center legend dock -->
     <div class="floating-dock">
       <span class="has-tip" data-tip="A function whose source lines changed between base and your working tree."><i class="swatch touched"></i>Touched</span>
+      <span class="has-tip" data-tip="Handwritten production function not modified in this diff."><i class="swatch unchanged"></i>Unchanged</span>
       <span class="has-tip" data-tip="Production function no other production function calls: main, init, exported API, or a framework callback."><i class="swatch entry"></i>Entry point</span>
       <span class="has-tip" data-tip="Unexported or internal production function with no callers and no framework callback reaching it."><i class="swatch unreachable"></i>Unreachable</span>
       <span class="has-tip" data-tip="External dependency module or stdlib package, collapsed into one boundary."><i class="swatch boundary"></i>Boundary</span>
-      <span class="has-tip" data-tip="Function in a file marked 'Code generated … DO NOT EDIT.'"><i class="swatch generated"></i>Generated</span>
+      <span class="has-tip legend-generated" data-tip="Auto-generated file ('Code generated … DO NOT EDIT.'). Shown faded and italic with a dotted border."><i class="swatch generated"></i>Generated</span>
       <span class="dock-sep"></span>
       <span class="has-tip" data-tip="Callers leading up from entry points to the selected function."><i class="line upstream"></i>Upstream</span>
       <span class="has-tip" data-tip="Callees invoked directly or transitively by the selected function."><i class="line downstream"></i>Downstream</span>
