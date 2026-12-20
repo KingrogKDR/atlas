@@ -15,7 +15,7 @@ flowchart LR
 
     subgraph atlas[atlas binary]
         diff[git.go<br/>changed lines]
-        graph[graph.go<br/>call graph]
+        callgraph[graph.go<br/>call graph]
         radius[blast radius]
         ledger[(ledger<br/>SQLite)]
     end
@@ -27,9 +27,9 @@ flowchart LR
     end
 
     git --> diff
-    repo --> graph
+    repo --> callgraph
     diff -- touched lines --> radius
-    graph -- functions + callers --> radius
+    callgraph -- functions + callers --> radius
     radius --> text
     radius --> web
     ledger -.-> web
