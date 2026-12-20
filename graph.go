@@ -54,6 +54,19 @@ const (
 	candidate          // VTA traced no value; the type merely fits (CHA)
 )
 
+func (k callKind) String() string {
+	switch k {
+	case static:
+		return "static"
+	case dynamic:
+		return "dynamic"
+	case candidate:
+		return "candidate"
+	default:
+		return fmt.Sprintf("callKind(%d)", int(k))
+	}
+}
+
 // testMainSuffix marks the main packages `go test` synthesizes to run tests.
 const testMainSuffix = ".test"
 

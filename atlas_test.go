@@ -1,7 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"math"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -139,5 +143,103 @@ func TestBlastRadius(t *testing.T) {
 	}
 	if len(dead.unresolved) != 0 || len(dead.otherUnresolved) != 1 {
 		t.Errorf("unused unresolved = %v, other = %v; want 0 in blast radius, 1 elsewhere", dead.unresolved, dead.otherUnresolved)
+	}
+}
+
+func TestServeGraphAPI(t *testing.T) {
+	dir, err := filepath.Abs("testdata/blast")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := buildGraph(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var get *function
+	for _, fn := range g.functions {
+		if fn.name == "blast.(memStore).Get" {
+			get = fn
+			break
+		}
+	}
+	h := newServeHandler(dir, "main", g, g.blastRadius([]*function{get}), nil)
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/graph", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/graph status = %d, want 200", rec.Code)
+	}
+
+	var resp graphResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode /api/graph: %v", err)
+	}
+	if resp.Base != "main" || resp.MaxDepth != 3 || resp.TransitiveCount != 4 || resp.EntryCount != 1 || resp.HasNvim {
+		t.Errorf("header fields = %+v", resp)
+	}
+	if !reflect.DeepEqual(resp.Packages, []string{"blast"}) {
+		t.Errorf("packages = %v, want [blast]", resp.Packages)
+	}
+	byID := map[string]apiFunction{}
+	for _, fn := range resp.Functions {
+		byID[fn.ID] = fn
+	}
+	if len(byID) != 6 {
+		t.Errorf("got %d functions/boundaries, want 6: %v", len(byID), byID)
+	}
+	if f := byID["blast.(memStore).Get"]; !f.Touched || f.Depth != 0 || f.Package != "blast" || f.Label != "(memStore).Get" || f.File != "main.go" {
+		t.Errorf("touched function = %+v", f)
+	}
+	if f := byID["blast.main"]; !f.EntryPoint || f.Depth != 2 {
+		t.Errorf("entry function = %+v", f)
+	}
+	if f := byID["[net/http]"]; !f.Boundary || f.Depth != 3 {
+		t.Errorf("boundary = %+v", f)
+	}
+	if len(resp.TestCode) != 2 || len(resp.Unresolved) != 1 || len(resp.Edges) != 7 {
+		t.Errorf("counts: testCode=%d unresolved=%d edges=%d", len(resp.TestCode), len(resp.Unresolved), len(resp.Edges))
+	}
+}
+
+func TestServeOpenAPI(t *testing.T) {
+	dir, err := filepath.Abs("testdata/blast")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var openedFile string
+	var openedLine int
+	opener := func(file string, line int) error {
+		openedFile, openedLine = file, line
+		return nil
+	}
+	h := newServeHandler(dir, "main", &graph{}, blast{}, opener)
+
+	post := func(handler http.Handler, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/open", strings.NewReader(body)))
+		return rec
+	}
+
+	rec := post(h, `{"file":"main.go","line":12}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("valid open status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if openedFile != filepath.Join(dir, "main.go") || openedLine != 12 {
+		t.Errorf("opened (%q, %d), want (%q, 12)", openedFile, openedLine, filepath.Join(dir, "main.go"))
+	}
+
+	fallbackHandler := newServeHandler(dir, "main", &graph{}, blast{}, nil)
+	rec = post(fallbackHandler, `{"file":"main.go","line":12}`)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"opened":false`) {
+		t.Errorf("fallback response = %d %s", rec.Code, rec.Body.String())
+	}
+
+	for _, bad := range []string{`{"file":"../go.mod","line":1}`, `{"file":"/etc/passwd","line":1}`, `{"file":"main.go","line":0}`} {
+		if rec := post(h, bad); rec.Code != http.StatusBadRequest {
+			t.Errorf("bad body %s: status = %d, want 400", bad, rec.Code)
+		}
+	}
+	if rec := post(h, `{"file":"missing.go","line":1}`); rec.Code != http.StatusNotFound {
+		t.Errorf("missing file status = %d, want 404", rec.Code)
 	}
 }
