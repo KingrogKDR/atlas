@@ -91,7 +91,7 @@ const cyStyle = [
       'line-color': '#60a5fa',
       'target-arrow-color': '#60a5fa',
       'line-style': 'dashed',
-      'label': 'interface-resolved',
+      'label': 'dynamic',
       'font-size': 9,
       'color': '#60a5fa',
       'text-background-color': '#0f1117',
@@ -282,7 +282,8 @@ async function init() {
   try {
     const res = await fetch('/api/graph');
     if (!res.ok) {
-      throw new Error(`HTTP ${res.status}: ${(await res.text()).trim()}`);
+      const text = (await res.text()).trim();
+      throw new Error(text ? `HTTP ${res.status}: ${text}` : `HTTP ${res.status}`);
     }
     graphData = await res.json();
   } catch (err) {
