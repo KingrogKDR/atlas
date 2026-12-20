@@ -80,6 +80,47 @@ func TestBlastRadius(t *testing.T) {
 	if len(r.unresolved) != 1 || len(r.otherUnresolved) != 0 {
 		t.Errorf("unresolved = %v, other = %v; want 1 in blast radius, 0 elsewhere", r.unresolved, r.otherUnresolved)
 	}
+	wantDepths := map[string]int{
+		"blast.(memStore).Get":   0,
+		"blast.(Service).Lookup": 1,
+		"blast.fromUnset":        1,
+		"blast.handle":           2,
+		"blast.main":             2,
+		"[net/http]":             3,
+	}
+	for name, want := range wantDepths {
+		fn := byName[name]
+		if fn == nil {
+			for _, b := range r.boundaries {
+				if b.name == name {
+					fn = b
+				}
+			}
+		}
+		if got := r.depths[fn]; got != want {
+			t.Errorf("depth(%s) = %d, want %d", name, got, want)
+		}
+	}
+	type edgeKey struct {
+		caller, callee string
+		kind           callKind
+	}
+	var gotEdges []edgeKey
+	for _, e := range r.edges {
+		gotEdges = append(gotEdges, edgeKey{e.caller.name, e.callee.name, e.kind})
+	}
+	wantEdges := []edgeKey{
+		{"[net/http]", "blast.main", dynamic},
+		{"blast.(Service).Lookup", "blast.(memStore).Get", dynamic},
+		{"blast.fromUnset", "blast.(memStore).Get", candidate},
+		{"blast.handle", "blast.(Service).Lookup", static},
+		{"blast.main", "blast.(Service).Lookup", static},
+		{"blast.main", "blast.fromUnset", static},
+		{"blast.main", "blast.handle", static},
+	}
+	if !reflect.DeepEqual(gotEdges, wantEdges) {
+		t.Errorf("edges = %+v, want %+v", gotEdges, wantEdges)
+	}
 
 	// Production code calls a fake only while tests run.
 	fake := g.blastRadius([]*function{byName["blast.(fakeStore).Get"]})
