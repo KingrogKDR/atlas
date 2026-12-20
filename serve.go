@@ -26,8 +26,6 @@ type graphResponse struct {
 	MaxDepth        int           `json:"maxDepth"`
 	TransitiveCount int           `json:"transitiveCount"`
 	EntryCount      int           `json:"entryCount"`
-	HasNvim         bool          `json:"hasNvim"`
-	Packages        []string      `json:"packages"`
 	Functions       []apiFunction `json:"functions"`
 	Edges           []apiEdge     `json:"edges"`
 	TestCode        []apiTestCode `json:"testCode"`
@@ -105,7 +103,10 @@ func serve(args []string) error {
 }
 
 func newServeHandler(dir, base string, g *graph, r blast, open func(file string, line int) error) http.Handler {
-	payload := buildGraphResponse(dir, base, g, r, open != nil)
+	payload, err := json.Marshal(buildGraphResponse(dir, base, g, r))
+	if err != nil {
+		panic(fmt.Sprintf("marshal graph response: %v", err))
+	}
 	sub, err := fs.Sub(webAssets, "web")
 	if err != nil {
 		panic(fmt.Sprintf("embedded web assets: %v", err))
@@ -119,7 +120,9 @@ func newServeHandler(dir, base string, g *graph, r blast, open func(file string,
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(payload)
+		if _, err := w.Write(payload); err != nil {
+			fmt.Fprintf(os.Stderr, "atlas serve: write /api/graph: %v\n", err)
+		}
 	})
 	mux.HandleFunc("/api/open", func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodPost {
@@ -159,13 +162,20 @@ func newServeHandler(dir, base string, g *graph, r blast, open func(file string,
 			}
 			resp.Opened = true
 		}
+		data, err := json.Marshal(resp)
+		if err != nil {
+			http.Error(w, fmt.Sprintf("encode open response: %v", err), http.StatusInternalServerError)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(resp)
+		if _, err := w.Write(data); err != nil {
+			fmt.Fprintf(os.Stderr, "atlas serve: write /api/open: %v\n", err)
+		}
 	})
 	return mux
 }
 
-func buildGraphResponse(dir, base string, g *graph, r blast, hasNvim bool) graphResponse {
+func buildGraphResponse(dir, base string, g *graph, r blast) graphResponse {
 	relPath := func(file string) string {
 		if file == "" {
 			return ""
@@ -197,8 +207,6 @@ func buildGraphResponse(dir, base string, g *graph, r blast, hasNvim bool) graph
 		Stats:           g.stats,
 		TransitiveCount: len(r.reached),
 		EntryCount:      len(r.entries),
-		HasNvim:         hasNvim,
-		Packages:        []string{},
 		Functions:       []apiFunction{},
 		Edges:           []apiEdge{},
 		TestCode:        []apiTestCode{},
@@ -206,7 +214,6 @@ func buildGraphResponse(dir, base string, g *graph, r blast, hasNvim bool) graph
 		OtherUnresolved: make([]string, 0, len(r.otherUnresolved)),
 	}
 
-	pkgSet := map[string]bool{}
 	added := map[*function]bool{}
 	addFn := func(fn *function) {
 		if fn.test || added[fn] {
@@ -219,7 +226,6 @@ func buildGraphResponse(dir, base string, g *graph, r blast, hasNvim bool) graph
 		}
 		label := fn.name
 		if fn.pkg != "" {
-			pkgSet[fn.pkg] = true
 			label = strings.TrimPrefix(fn.name, fn.pkg+".")
 		}
 		resp.Functions = append(resp.Functions, apiFunction{
@@ -242,10 +248,6 @@ func buildGraphResponse(dir, base string, g *graph, r blast, hasNvim bool) graph
 			addFn(fn)
 		}
 	}
-	for pkg := range pkgSet {
-		resp.Packages = append(resp.Packages, pkg)
-	}
-	sort.Strings(resp.Packages)
 	sort.Slice(resp.Functions, func(i, j int) bool { return resp.Functions[i].ID < resp.Functions[j].ID })
 
 	for _, e := range r.edges {

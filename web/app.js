@@ -36,19 +36,18 @@ const cyStyle = [
     },
   },
   {
-    selector: 'node.generated',
-    style: {
-      'background-color': '#252830',
-      'border-color': '#4b505c',
-      'color': '#8b93a7',
-    },
-  },
-  {
     selector: 'node.touched',
     style: {
       'background-color': '#452c0e',
       'border-color': '#f59e0b',
       'border-width': 2.5,
+    },
+  },
+  {
+    selector: 'node.generated',
+    style: {
+      'background-color': '#252830',
+      'color': '#8b93a7',
     },
   },
   {
@@ -92,6 +91,12 @@ const cyStyle = [
       'line-color': '#60a5fa',
       'target-arrow-color': '#60a5fa',
       'line-style': 'dashed',
+      'label': 'interface-resolved',
+      'font-size': 9,
+      'color': '#60a5fa',
+      'text-background-color': '#0f1117',
+      'text-background-opacity': 0.85,
+      'text-background-padding': 2,
     },
   },
   {
@@ -100,6 +105,12 @@ const cyStyle = [
       'line-color': '#f59e0b',
       'target-arrow-color': '#f59e0b',
       'line-style': 'dotted',
+      'label': 'candidate',
+      'font-size': 9,
+      'color': '#f59e0b',
+      'text-background-color': '#0f1117',
+      'text-background-opacity': 0.85,
+      'text-background-padding': 2,
     },
   },
 ];
@@ -116,12 +127,12 @@ function showToast(msg) {
   toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
 }
 
-async function copyFallback(target) {
+async function copyFallback(target, prefix = '') {
   try {
     await navigator.clipboard.writeText(target);
-    showToast(`Copied ${target}`);
+    showToast(prefix ? `${prefix}; copied ${target}` : `Copied ${target}`);
   } catch {
-    showToast(target);
+    showToast(prefix ? `${prefix} (${target})` : target);
   }
 }
 
@@ -135,7 +146,8 @@ async function openLocation(file, line) {
       body: JSON.stringify({ file, line }),
     });
     if (!res.ok) {
-      await copyFallback(target);
+      const reason = (await res.text()).trim() || `HTTP ${res.status}`;
+      await copyFallback(target, reason);
       return;
     }
     const data = await res.json();
@@ -144,8 +156,8 @@ async function openLocation(file, line) {
     } else {
       await copyFallback(data.target);
     }
-  } catch {
-    await copyFallback(target);
+  } catch (err) {
+    await copyFallback(target, `open failed: ${err.message}`);
   }
 }
 
@@ -267,8 +279,19 @@ function renderSidebar(data) {
 }
 
 async function init() {
-  const res = await fetch('/api/graph');
-  graphData = await res.json();
+  try {
+    const res = await fetch('/api/graph');
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}: ${(await res.text()).trim()}`);
+    }
+    graphData = await res.json();
+  } catch (err) {
+    const empty = document.getElementById('empty-state');
+    empty.textContent = `Failed to load graph: ${err.message}`;
+    empty.classList.remove('hidden');
+    showToast(`Failed to load graph: ${err.message}`);
+    return;
+  }
 
   document.getElementById('base-label').textContent = graphData.base;
   document.getElementById('summary-pill').textContent =

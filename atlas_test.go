@@ -174,11 +174,8 @@ func TestServeGraphAPI(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode /api/graph: %v", err)
 	}
-	if resp.Base != "main" || resp.MaxDepth != 3 || resp.TransitiveCount != 4 || resp.EntryCount != 1 || resp.HasNvim {
+	if resp.Base != "main" || resp.MaxDepth != 3 || resp.TransitiveCount != 4 || resp.EntryCount != 1 {
 		t.Errorf("header fields = %+v", resp)
-	}
-	if !reflect.DeepEqual(resp.Packages, []string{"blast"}) {
-		t.Errorf("packages = %v, want [blast]", resp.Packages)
 	}
 	byID := map[string]apiFunction{}
 	for _, fn := range resp.Functions {
