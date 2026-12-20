@@ -196,6 +196,37 @@ func TestServeGraphAPI(t *testing.T) {
 	if len(resp.TestCode) != 2 || len(resp.Unresolved) != 1 || len(resp.Edges) != 7 {
 		t.Errorf("counts: testCode=%d unresolved=%d edges=%d", len(resp.TestCode), len(resp.Unresolved), len(resp.Edges))
 	}
+
+	allRec := httptest.NewRecorder()
+	h.ServeHTTP(allRec, httptest.NewRequest(http.MethodGet, "/api/graph?scope=all", nil))
+	if allRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/graph?scope=all status = %d", allRec.Code)
+	}
+	var allResp graphResponse
+	if err := json.Unmarshal(allRec.Body.Bytes(), &allResp); err != nil {
+		t.Fatalf("decode all graph: %v", err)
+	}
+	// Whole-repo view includes blast.unused, which is not in the diff blast radius.
+	foundUnused := false
+	for _, fn := range allResp.Functions {
+		if fn.ID == "blast.unused" {
+			foundUnused = true
+		}
+	}
+	if !foundUnused {
+		t.Errorf("scope=all missing blast.unused")
+	}
+
+	srcRec := httptest.NewRecorder()
+	h.ServeHTTP(srcRec, httptest.NewRequest(http.MethodGet, "/api/source?file=main.go&start=13&end=13", nil))
+	if srcRec.Code != http.StatusOK || !strings.Contains(srcRec.Body.String(), "func (memStore) Get") {
+		t.Errorf("GET /api/source = %d %s", srcRec.Code, srcRec.Body.String())
+	}
+	badSrc := httptest.NewRecorder()
+	h.ServeHTTP(badSrc, httptest.NewRequest(http.MethodGet, "/api/source?file=../go.mod&start=1&end=2", nil))
+	if badSrc.Code != http.StatusBadRequest {
+		t.Errorf("traversal /api/source status = %d, want 400", badSrc.Code)
+	}
 }
 
 func TestServeOpenAPI(t *testing.T) {

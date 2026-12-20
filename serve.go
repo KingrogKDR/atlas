@@ -39,6 +39,7 @@ type apiFunction struct {
 	Package     string `json:"pkg,omitempty"`
 	File        string `json:"file,omitempty"`
 	Line        int    `json:"line,omitempty"`
+	EndLine     int    `json:"endLine,omitempty"`
 	Depth       int    `json:"depth"`
 	Touched     bool   `json:"touched,omitempty"`
 	EntryPoint  bool   `json:"entryPoint,omitempty"`
@@ -67,6 +68,12 @@ type openRequest struct {
 type openResponse struct {
 	Opened bool   `json:"opened"`
 	Target string `json:"target"`
+}
+
+type sourceResponse struct {
+	File  string   `json:"file"`
+	Start int      `json:"start"`
+	Lines []string `json:"lines"`
 }
 
 func serve(args []string) error {
@@ -103,9 +110,13 @@ func serve(args []string) error {
 }
 
 func newServeHandler(dir, base string, g *graph, r blast, open func(file string, line int) error) http.Handler {
-	payload, err := json.Marshal(buildGraphResponse(dir, base, g, r))
+	diffPayload, err := json.Marshal(buildGraphResponse(dir, base, g, r, false))
 	if err != nil {
-		panic(fmt.Sprintf("marshal graph response: %v", err))
+		panic(fmt.Sprintf("marshal diff graph response: %v", err))
+	}
+	allPayload, err := json.Marshal(buildGraphResponse(dir, base, g, r, true))
+	if err != nil {
+		panic(fmt.Sprintf("marshal full graph response: %v", err))
 	}
 	sub, err := fs.Sub(webAssets, "web")
 	if err != nil {
@@ -119,9 +130,60 @@ func newServeHandler(dir, base string, g *graph, r blast, open func(file string,
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		payload := diffPayload
+		if req.URL.Query().Get("scope") == "all" {
+			payload = allPayload
+		}
 		w.Header().Set("Content-Type", "application/json")
 		if _, err := w.Write(payload); err != nil {
 			fmt.Fprintf(os.Stderr, "atlas serve: write /api/graph: %v\n", err)
+		}
+	})
+	mux.HandleFunc("/api/source", func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		q := req.URL.Query()
+		file := q.Get("file")
+		var start, end int
+		if _, err := fmt.Sscanf(q.Get("start"), "%d", &start); err != nil || start < 1 {
+			http.Error(w, "start must be >= 1", http.StatusBadRequest)
+			return
+		}
+		if _, err := fmt.Sscanf(q.Get("end"), "%d", &end); err != nil || end < start {
+			end = start + 40
+		}
+		abs, rel, status, msg := resolveModuleFile(dir, file)
+		if status != 0 {
+			http.Error(w, msg, status)
+			return
+		}
+		raw, err := os.ReadFile(abs)
+		if err != nil {
+			http.Error(w, fmt.Sprintf("read %s: %v", rel, err), http.StatusInternalServerError)
+			return
+		}
+		allLines := strings.Split(string(raw), "\n")
+		if start > len(allLines) {
+			http.Error(w, "start past end of file", http.StatusBadRequest)
+			return
+		}
+		if end > len(allLines) {
+			end = len(allLines)
+		}
+		data, err := json.Marshal(sourceResponse{
+			File:  rel,
+			Start: start,
+			Lines: allLines[start-1 : end],
+		})
+		if err != nil {
+			http.Error(w, fmt.Sprintf("encode source response: %v", err), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if _, err := w.Write(data); err != nil {
+			fmt.Fprintf(os.Stderr, "atlas serve: write /api/source: %v\n", err)
 		}
 	})
 	mux.HandleFunc("/api/open", func(w http.ResponseWriter, req *http.Request) {
@@ -134,22 +196,13 @@ func newServeHandler(dir, base string, g *graph, r blast, open func(file string,
 			http.Error(w, "invalid JSON", http.StatusBadRequest)
 			return
 		}
-		if body.File == "" || body.Line < 1 || filepath.IsAbs(body.File) {
-			http.Error(w, "file must be a relative path and line must be >= 1", http.StatusBadRequest)
+		if body.Line < 1 {
+			http.Error(w, "line must be >= 1", http.StatusBadRequest)
 			return
 		}
-		abs := filepath.Clean(filepath.Join(dir, body.File))
-		rel, err := filepath.Rel(dir, abs)
-		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			http.Error(w, "file outside module directory", http.StatusBadRequest)
-			return
-		}
-		if _, err := os.Stat(abs); err != nil {
-			if os.IsNotExist(err) {
-				http.Error(w, "file not found", http.StatusNotFound)
-				return
-			}
-			http.Error(w, fmt.Sprintf("stat %s: %v", rel, err), http.StatusInternalServerError)
+		abs, rel, status, msg := resolveModuleFile(dir, body.File)
+		if status != 0 {
+			http.Error(w, msg, status)
 			return
 		}
 
@@ -175,7 +228,25 @@ func newServeHandler(dir, base string, g *graph, r blast, open func(file string,
 	return mux
 }
 
-func buildGraphResponse(dir, base string, g *graph, r blast) graphResponse {
+func resolveModuleFile(dir, file string) (abs, rel string, errStatus int, errMsg string) {
+	if file == "" || filepath.IsAbs(file) {
+		return "", "", http.StatusBadRequest, "file must be a relative path"
+	}
+	abs = filepath.Clean(filepath.Join(dir, file))
+	rel, err := filepath.Rel(dir, abs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", "", http.StatusBadRequest, "file outside module directory"
+	}
+	if _, err := os.Stat(abs); err != nil {
+		if os.IsNotExist(err) {
+			return "", "", http.StatusNotFound, "file not found"
+		}
+		return "", "", http.StatusInternalServerError, fmt.Sprintf("stat %s: %v", rel, err)
+	}
+	return abs, rel, 0, ""
+}
+
+func buildGraphResponse(dir, base string, g *graph, r blast, includeAll bool) graphResponse {
 	relPath := func(file string) string {
 		if file == "" {
 			return ""
@@ -220,9 +291,12 @@ func buildGraphResponse(dir, base string, g *graph, r blast) graphResponse {
 			return
 		}
 		added[fn] = true
-		depth := r.depths[fn]
-		if depth > resp.MaxDepth {
-			resp.MaxDepth = depth
+		depth := 0
+		if !includeAll {
+			depth = r.depths[fn]
+			if depth > resp.MaxDepth {
+				resp.MaxDepth = depth
+			}
 		}
 		label := fn.name
 		if fn.pkg != "" {
@@ -234,6 +308,7 @@ func buildGraphResponse(dir, base string, g *graph, r blast) graphResponse {
 			Package:     fn.pkg,
 			File:        relPath(fn.file),
 			Line:        fn.start,
+			EndLine:     fn.end,
 			Depth:       depth,
 			Touched:     touchedSet[fn],
 			EntryPoint:  entrySet[fn],
@@ -243,20 +318,62 @@ func buildGraphResponse(dir, base string, g *graph, r blast) graphResponse {
 		})
 	}
 
-	for _, list := range [][]*function{r.touched, r.reached, r.boundaries} {
-		for _, fn := range list {
+	if includeAll {
+		for _, fn := range g.functions {
+			if fn.test {
+				continue
+			}
+			prod, _ := g.callersOf(fn)
+			calledInProd := false
+			calledByBoundary := false
+			for _, caller := range prod {
+				calledInProd = calledInProd || !caller.boundary
+				calledByBoundary = calledByBoundary || caller.boundary
+			}
+			if !calledInProd {
+				if fn.entryCandidate || calledByBoundary {
+					entrySet[fn] = true
+				} else {
+					unreachableSet[fn] = true
+				}
+			}
+		}
+		for _, fn := range g.functions {
+			if fn.test {
+				continue
+			}
 			addFn(fn)
+			prod, _ := g.callersOf(fn)
+			for _, caller := range prod {
+				addFn(caller)
+				resp.Edges = append(resp.Edges, apiEdge{
+					Caller: caller.name,
+					Callee: fn.name,
+					Kind:   g.callers[fn][caller].String(),
+				})
+			}
+		}
+		sort.Slice(resp.Edges, func(i, j int) bool {
+			if resp.Edges[i].Caller != resp.Edges[j].Caller {
+				return resp.Edges[i].Caller < resp.Edges[j].Caller
+			}
+			return resp.Edges[i].Callee < resp.Edges[j].Callee
+		})
+	} else {
+		for _, list := range [][]*function{r.touched, r.reached, r.boundaries} {
+			for _, fn := range list {
+				addFn(fn)
+			}
+		}
+		for _, e := range r.edges {
+			resp.Edges = append(resp.Edges, apiEdge{
+				Caller: e.caller.name,
+				Callee: e.callee.name,
+				Kind:   e.kind.String(),
+			})
 		}
 	}
 	sort.Slice(resp.Functions, func(i, j int) bool { return resp.Functions[i].ID < resp.Functions[j].ID })
-
-	for _, e := range r.edges {
-		resp.Edges = append(resp.Edges, apiEdge{
-			Caller: e.caller.name,
-			Callee: e.callee.name,
-			Kind:   e.kind.String(),
-		})
-	}
 
 	testAdded := map[*function]bool{}
 	for _, list := range [][]*function{r.touched, r.testCode} {
